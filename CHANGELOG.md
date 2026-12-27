@@ -1,5 +1,40 @@
 # Historique des versions
 
+## 1.1.28 — 2026-12-27
+
+- **Tableau de bord limité au périmètre TAM** (demande de l'utilisateur ; pas d'option « tout le site ») :
+  `Get-BtDashScope` prend les pages liées dans la section de l'accueil dont le titre contient
+  `DashScopeTitle` (ou `DashScopePages`) ; la page injectée y ajoute leurs descendantes (CQL `ancestor`).
+  Les commentaires sont filtrés d'après leur fiche (`inScope`) : le champ `ancestor` n'est documenté que pour
+  les pages. Périmètre introuvable = message, jamais les chiffres de tout le site.
+- **Consultations par personne** (suivi des TAM par les référents techniques) : `content/viewsByUser` de
+  Confluence Analytics, API interne non documentée, À VALIDER SUR LE TERRAIN ; test sur une fiche, puis
+  chargement à la demande (`DashViewPages` fiches au plus, 3 requêtes à la fois). Rien n'est stocké ni
+  journalisé (noms de champs seulement) ; présent dans les exports Excel et HTML si chargé.
+- Rubriques du tableau de bord = pages de départ TAM. Tests : 145 vérifications ; page injectée validée dans
+  Edge face à un faux Confluence (fiches TAM et non TAM mélangées).
+
+## 1.1.27 — 2026-12-27
+
+Revue complète du code ; défauts reproduits sur la 1.1.26 (faux Confluence + faux IdP) puis corrigés.
+
+- **Reconnexion** : `Set-BtWebUrl` (BtNet) navigue par `CoreWebView2.Navigate` ; `Source =` est ignoré par
+  WebView2 quand l'adresse est déjà affichée, donc la reconnexion ne partait pas (session expirée, réseau).
+- **Navigateur intégré arrêté** (`BrowserProcessExited`) : contrôle recréé (`New-BtMainWebView`,
+  `New-BtDashWebView`, lecteur) ; processus auxiliaires (GPU…) ignorés.
+- **Sondes** : résultat disparu -> état `LOST` immédiat (avant : attente de l'échéance, jusqu'à 900 s) ;
+  recherche relancée 3 fois au plus.
+- **Recherche** : `PendingRecent` séparé de `Pending` (les récents de l'accueil écrasaient la recherche saisie
+  pendant la connexion) ; pagination par `NextStart` (position dans la liste principale) ; échec de la suite
+  dans `MoreError`, sans masquer les résultats.
+- **Langage courant** : nombres d'au moins 2 chiffres conservés, durées et inversions ignorées, pas de racine
+  pour les codes, fusion de synonymes limitée aux vrais équivalents (`Test-BtSameNotion`).
+- **État** : remplacement atomique + `state.json.bak` relu si le fichier est illisible ; copie supprimée quand
+  l'historique est effacé (`Save-BtState -Purge`).
+- **Divers** : dates relatives arrondies vers le bas, médiane exacte, tableau de bord rechargé après
+  « Connexion requise », dialogue de mise à jour ouvert hors de la pompe.
+- **Tests** : 141 vérifications (100 auparavant).
+
 ## 1.1.26 — 2026-10-28
 
 - **Lancement des processus par chemin absolu** (comme Arrivée Collab) : `powershell.exe`,

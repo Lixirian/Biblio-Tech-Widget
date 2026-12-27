@@ -7,7 +7,7 @@
 $Config = @{
     # Version de l'application. À INCRÉMENTER à chaque publication (build-release.ps1
     # lit cette valeur pour nommer le zip, la release GitHub et latest.json).
-    Version            = '1.1.26'
+    Version            = '1.1.28'
 
     # ----- Confluence -----
     # URL de l'instance (sans slash final).
@@ -32,6 +32,13 @@ $Config = @{
     PageSize           = 20      # résultats par page (« Afficher plus » charge la suite)
     CategScanMax       = 8000    # index local des catégories : nb max de fiches (parcours complet hebdomadaire)
     DashMaxComments    = 5000    # tableau de bord : nb max de commentaires chargés par plage de dates
+    # Périmètre du tableau de bord : fiches rattachées aux pages liées dans la section de
+    # l'accueil dont le titre contient ce mot (« TAM / Gestionnaire en Production »).
+    DashScopeTitle     = 'TAM'
+    # Identifiants de pages imposés (ex. @('123456', '234567')), utiles si le profil de
+    # l'utilisateur ne montre pas cette section sur l'accueil. Vide = lecture de l'accueil.
+    DashScopePages     = @()
+    DashViewPages      = 300     # consultations : nb max de fiches interrogées (une requête par fiche)
     RecentCount        = 12      # pages « mises à jour récemment » sur l'accueil
     MinQueryLength     = 2       # nb de caractères avant la recherche automatique
     SearchDebounceMs   = 450     # pause de frappe avant de lancer la recherche

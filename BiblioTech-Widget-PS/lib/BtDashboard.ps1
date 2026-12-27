@@ -62,7 +62,57 @@ $script:BtDashJs = @'
       .then(function(j){ return (typeof j.totalSize === 'number') ? j.totalSize : null; }, function(){ return null; });
   }
 
-  document.title = 'Biblio-Tech · Tableau de bord';
+  // ---------- périmètre TAM ----------
+  // TOUT le tableau de bord est limité aux fiches rattachées aux pages P.scope (section TAM de
+  // l'accueil) : ces pages et leurs descendantes. Périmètre illisible = message, jamais tout le site.
+  var SCOPE = '', roots = {}, scopeP = null;
+  function resolveLink(l){
+    if (/^\d+$/.test(txt(l.id))) return Promise.resolve({ id: txt(l.id), t: txt(l.t) });
+    // Lien court : /display/ESPACE[/Titre] ou /spaces/ESPACE[/overview].
+    var path = ''; try { path = new URL(l.u, base + '/').pathname; } catch(e){}
+    function dec(s){ try { return decodeURIComponent(txt(s).replace(/\+/g, ' ')); } catch(e){ return ''; } }
+    var m = path.match(/\/display\/([^\/~][^\/]*)(?:\/([^\/]+))?\/?$/) || path.match(/\/spaces\/([^\/~][^\/]*)(?:\/overview)?\/?$/);
+    var none = function(){ return null; };
+    if (!m) return Promise.resolve(null);
+    if (m[2]) return get('/rest/api/content?type=page&limit=1&spaceKey=' + encodeURIComponent(dec(m[1])) + '&title=' + encodeURIComponent(dec(m[2])))
+      .then(function(j){ var c = (j.results || [])[0]; return c ? { id: txt(c.id), t: txt(l.t) } : null; }, none);
+    return get('/rest/api/space/' + encodeURIComponent(dec(m[1])) + '?expand=homepage')
+      .then(function(j){ return j.homepage ? { id: txt(j.homepage.id), t: txt(l.t) } : null; }, none);
+  }
+  function scope(){
+    if (!scopeP) scopeP = Promise.all((P.scope || []).map(resolveLink)).then(function(r){
+      var lost = 0;
+      r.forEach(function(x){
+        if (!x || !/^\d+$/.test(x.id)) { lost++; return; }
+        if (x.id !== txt(P.homeId) && !roots[x.id]) roots[x.id] = x.t;      // l'accueil couvrirait tout le site
+      });
+      var ids = Object.keys(roots);
+      log('[DASH] périmètre TAM : ' + ids.length + ' page(s) de départ' + (lost ? ', ' + lost + ' lien(s) non résolu(s)' : ''));
+      if (!ids.length) { scopeP = null; $('scope').textContent = 'Périmètre TAM introuvable : aucun chiffre affiché.'; throw new Error('périmètre TAM introuvable sur la page d\'accueil (section « TAM » absente de votre profil ?).'); }
+      SCOPE = ' AND (id in (' + ids.join(',') + ') OR ancestor in (' + ids.join(',') + '))';
+      $('scope').textContent = 'Périmètre TAM : ' + ids.map(function(i){ return roots[i] || i; }).join(' · ');
+    });
+    return scopeP;
+  }
+  // Rubrique TAM d'une fiche : la page de départ dont elle dépend (la plus proche).
+  function rubOf(c){
+    if (roots[txt(c.id)] !== undefined) return roots[txt(c.id)] || txt(c.title);
+    var a = (c.ancestors || []).filter(function(x){ return roots[txt(x.id)] !== undefined; }).pop();
+    return a ? (roots[txt(a.id)] || txt(a.title)) : '';
+  }
+  // Commentaires des seules fiches du périmètre. Le champ CQL « ancestor » n'est garanti que pour
+  // les PAGES : on demande donc lesquelles des fiches commentées en font partie, puis on filtre.
+  function inScope(comments, meta){
+    var ids = {}; comments.forEach(function(c){ var i = txt(c.container && c.container.id); if (/^\d+$/.test(i) && !meta[i]) ids[i] = 1; });
+    var l = Object.keys(ids), p = Promise.resolve();
+    for (var i = 0; i < l.length; i += 40) (function(ch){
+      p = p.then(function(){ return searchAll('type = page AND id in (' + ch.join(',') + ')' + SCOPE, 'ancestors,version', 60); })
+           .then(function(res){ res.forEach(function(c){ meta[txt(c.id)] = { rub: rubOf(c), lu: txt(c.version && c.version.when) }; }); });
+    })(l.slice(i, i + 40));
+    return p.then(function(){ return comments.filter(function(c){ return !!meta[txt(c.container && c.container.id)]; }); });
+  }
+
+  document.title = 'Biblio-Tech · Tableau de bord TAM';
   // Palettes sombre / claire (reprises par l'export « page HTML », où le thème peut être forcé).
   var VD = '--bg:#0F172A;--card:#111C33;--line:#22314F;--txt:#E2E8F0;--mut:#94A3B8;--acc:#0088CE;--acc2:#F59E0B;--ok:#22C55E;--ko:#EF4444;--hdr:#0B1220;--btn:#16223D;--row:#1A2742;--tag:#3B2A0B;color-scheme:dark';
   var VL = '--bg:#F4F6FA;--card:#FFFFFF;--line:#D5DCE7;--txt:#1E293B;--mut:#5B6B82;--acc2:#B45309;--ok:#15803D;--ko:#DC2626;--hdr:#FFFFFF;--btn:#EEF2F7;--row:#E6EBF2;--tag:#FDF0D9;color-scheme:light';
@@ -94,13 +144,14 @@ $script:BtDashJs = @'
     .scroll{max-height:330px;overflow:auto}
     @media (max-width:950px){.two{grid-template-columns:1fr}}
   `;
-  document.head.innerHTML = '<meta charset="utf-8"><title>Biblio-Tech · Tableau de bord</title><style>:root{' + VD + '} @media (prefers-color-scheme: light){:root{' + VL + '}}' + CSS + '</style>';
+  document.head.innerHTML = '<meta charset="utf-8"><title>Biblio-Tech · Tableau de bord TAM</title><style>:root{' + VD + '} @media (prefers-color-scheme: light){:root{' + VL + '}}' + CSS + '</style>';
   document.body.innerHTML = `
-    <header><h1>📊 Tableau de bord Biblio-Tech</h1>
+    <header><h1>📊 Tableau de bord Biblio-Tech · TAM</h1>
       <label>Du <input type="date" id="from"></label><label>au <input type="date" id="to"></label>
       <button data-d="1">Aujourd'hui</button><button data-d="7">7 j</button><button data-d="30">30 j</button><button data-d="90">90 j</button>
       <button class="pri" id="go">Actualiser</button><button id="xl" title="Classeur Excel avec graphiques et liens, enregistré dans Téléchargements">⬇ Exporter Excel</button><button id="ht" title="Page autonome à agencer (déplacer, retirer, ajouter des encarts), à présenter ou à reprendre dans PowerPoint / Power BI ; enregistrée dans Téléchargements">⬇ Exporter en page HTML</button><span id="st"></span></header>
     <main>
+      <p class="note" id="scope" style="margin:0">Lecture du périmètre TAM…</p>
       <div class="kpis" id="kpis"></div>
       <div class="card"><h2>Commentaires par jour</h2>
         <div class="leg"><span><i style="background:#0088CE"></i>Commentaires</span><span><i style="background:#F59E0B"></i>Réponses</span></div><div id="chart"></div></div>
@@ -109,6 +160,7 @@ $script:BtDashJs = @'
         <div class="card"><h2>⭐ Consignes phares — les plus consultées</h2><p class="note" id="vnote"></p><div id="views"></div></div>
         <div class="card"><h2>💬 Pages les plus commentées</h2><div id="topc"></div></div>
       </div>
+      <div class="card"><h2>👁️ Consultations par personne</h2><p class="note" id="pnote"></p><button class="pri noexp" id="pgo" hidden>Charger les consultations</button><div class="scroll" id="people"></div></div>
       <div class="card"><h2>✍️ Activité éditoriale</h2>
         <div class="leg"><span><i style="background:#22C55E"></i>Fiches créées</span><span><i style="background:#0088CE"></i>Fiches mises à jour (dernière modification)</span></div><div id="edit"></div></div>
       <div class="two">
@@ -234,12 +286,12 @@ $script:BtDashJs = @'
     h += kpi('Contributeurs', k.users, '');
     h += kpi('Nouvelles fiches', k.created === null ? '…' : k.created, delta(k.created, k.prevCreated));
     h += kpi('Fiches mises à jour', k.updated === null ? '…' : k.updated, delta(k.updated, k.prevUpdated));
-    h += kpi('Fiches > 12 mois sans mise à jour', k.stale12 === null ? '…' : k.stale12, 'sur l\'ensemble de la base', k.stale12 ? 'warn' : '');
+    h += kpi('Fiches > 12 mois sans mise à jour', k.stale12 === null ? '…' : k.stale12, 'sur l\'ensemble du périmètre TAM', k.stale12 ? 'warn' : '');
     $('kpis').innerHTML = h;
   }
 
   // ---------- chargement ----------
-  var runId = 0;
+  var runId = 0, SPACE_P = '';
   function run(){
     var id = ++runId, from = $('from').value, to = $('to').value;
     if (!from || !to || from > to) { $('st').textContent = 'Plage de dates invalide.'; return; }
@@ -255,7 +307,11 @@ $script:BtDashJs = @'
     var EXP = 'ancestors,container,history';
     var cqlC = 'type = comment AND created' + rng(from, toNext) + SPACE;
 
-    searchAll(cqlC, EXP, P.max, function(n, tot){ if (alive()) $('st').textContent = 'Chargement des commentaires… ' + n + (tot ? ' / ' + tot : ''); })
+    $('people').innerHTML = ''; $('pgo').hidden = true; $('pnote').textContent = '';
+    S.meta = {};
+    var truncated = false;
+    scope().then(function(){ return searchAll(cqlC, EXP, P.max, function(n, tot){ if (alive()) $('st').textContent = 'Chargement des commentaires… ' + n + (tot ? ' / ' + tot : ''); }); })
+    .then(function(all){ truncated = all.length >= P.max; return inScope(all, S.meta); })
     .then(function(all){
       if (!alive()) return;
       // Réponses postées APRÈS la période (pour savoir si une question a eu une réponse).
@@ -298,7 +354,8 @@ $script:BtDashJs = @'
       un.sort(function(a, b){ return b.age - a.age; });
       var k = S.k;
       k.comments = all.length; k.replies = nReply; k.questions = ql.length; k.unanswered = un.length;
-      k.medianH = delays.length ? delays[Math.floor(delays.length / 2)] : null;
+      var mid = Math.floor(delays.length / 2);
+      k.medianH = !delays.length ? null : (delays.length % 2 ? delays[mid] : (delays[mid - 1] + delays[mid]) / 2);
       k.avgH = delays.length ? delays.reduce(function(s, x){ return s + x; }, 0) / delays.length : null;
       k.pct48 = ql.length ? Math.round(100 * delays.filter(function(x){ return x <= 48; }).length / ql.length) : null;
       k.pagesCommented = Object.keys(pages).length; k.users = Object.keys(users).length;
@@ -316,7 +373,7 @@ $script:BtDashJs = @'
       $('heat').innerHTML = heatmap(heat);
       $('st').textContent = all.length + ' commentaire(s) · chargement des indicateurs complémentaires…';
       log('[DASH] ' + from + '..' + to + ' : ' + all.length + ' commentaire(s), ' + nReply + ' réponse(s), ' + ql.length + ' question(s), ' + un.length + ' sans réponse, ' + k.pagesCommented + ' page(s)');
-      return Promise.all([ editorial(S, from, toNext, pFrom), rubriques(S), views(from, to), likes(tp, S) ]).then(function(res){
+      return Promise.all([ editorial(S, from, toNext, pFrom), rubriques(S), views(S, from, to), likes(tp, S) ]).then(function(res){
         if (!alive()) return;
         var v = res[2], lk = res[3];
         // Consignes phares.
@@ -340,12 +397,13 @@ $script:BtDashJs = @'
           : '<p class="note">Aucune fiche active de la période n\'a plus de 12 mois sans mise à jour. 👍</p>';
         renderKpis(S);
         var k = S.k;
-        last = { done: true, from: from, to: to, base: base, truncated: all.length >= P.max, k: k,
+        last = { done: true, from: from, to: to, base: base, truncated: truncated, scope: Object.keys(roots).map(function(i){ return roots[i] || i; }), people: [], k: k,
           days: S.days.map(function(d){ return { d: d.label, c: d.c, r: d.r, cr: d.cr, up: d.up }; }),
           unanswered: S.un.slice(0, 500), topPages: topOf(S.pages, 100).map(function(p){ var m = S.meta[p.id] || {}; return { k: p.k, n: p.n, url: p.url, lu: txt(m.lu).slice(0, 10), rub: m.rub || '', likes: (S.likesMap || {})[p.id] }; }),
           topUsers: topOf(S.users, 100), views: S.views, viewsSource: S.viewsSource, likes: S.likes,
           newPages: S.newPages || [], stale: S.stale, rubriques: S.rub || [], heat: S.heat };
-        $('st').textContent = all.length + ' commentaire(s) du ' + fr(from) + ' au ' + fr(to) + (all.length >= P.max ? ' (limite atteinte)' : '') + ' · ' + Math.round((Date.now() - t0) / 100) / 10 + ' s';
+        $('st').textContent = all.length + ' commentaire(s) du ' + fr(from) + ' au ' + fr(to) + (truncated ? ' (limite atteinte)' : '') + ' · ' + Math.round((Date.now() - t0) / 100) / 10 + ' s';
+        probePeople(S, from, to, alive);
       });
     }).catch(function(e){
       if (!alive()) return;
@@ -356,23 +414,25 @@ $script:BtDashJs = @'
 
   // Activité éditoriale + comparaisons + fiches > 12 mois (comptages).
   function editorial(S, from, toNext, pFrom){
-    var k = S.k, TYPES = 'type in (page, blogpost)';
-    var cqlNew = TYPES + ' AND created >= "' + from + '" AND created < "' + toNext + '"' + SPACE;
-    var cqlUpd = TYPES + ' AND lastmodified >= "' + from + '" AND lastmodified < "' + toNext + '"' + SPACE;
+    var k = S.k, TYPES = 'type = page';
+    SPACE_P = SPACE + SCOPE;
+    var cqlNew = TYPES + ' AND created >= "' + from + '" AND created < "' + toNext + '"' + SPACE_P;
+    var cqlUpd = TYPES + ' AND lastmodified >= "' + from + '" AND lastmodified < "' + toNext + '"' + SPACE_P;
     return Promise.all([
       searchAll(cqlNew, 'history,ancestors', 1000).catch(function(e){ log('[DASH] nouvelles fiches -> ' + e.message); return []; }),
       searchAll(cqlUpd, 'version', 2000).catch(function(e){ log('[DASH] fiches mises à jour -> ' + e.message); return []; }),
-      count('type = comment AND created >= "' + pFrom + '" AND created < "' + from + '"' + SPACE),
-      count(TYPES + ' AND created >= "' + pFrom + '" AND created < "' + from + '"' + SPACE),
-      count(TYPES + ' AND lastmodified >= "' + pFrom + '" AND lastmodified < "' + from + '"' + SPACE),
-      count('type = page AND lastmodified < now("-52w")' + SPACE)
+      searchAll('type = comment AND created >= "' + pFrom + '" AND created < "' + from + '"' + SPACE, 'container', P.max)
+        .then(function(l){ return l.length >= P.max ? null : inScope(l, S.meta).then(function(x){ return x.length; }); }).catch(function(){ return null; }),
+      count(TYPES + ' AND created >= "' + pFrom + '" AND created < "' + from + '"' + SPACE_P),
+      count(TYPES + ' AND lastmodified >= "' + pFrom + '" AND lastmodified < "' + from + '"' + SPACE_P),
+      count('type = page AND lastmodified < now("-52w")' + SPACE_P)
     ]).then(function(r){
       var dm = {}; S.days.forEach(function(d){ dm[d.label] = d; });
       r[0].forEach(function(p){ var d = dm[fr(txt(p.history && p.history.createdDate).slice(0, 10))]; if (d) d.cr++; });
       r[1].forEach(function(p){ var d = dm[fr(txt(p.version && p.version.when).slice(0, 10))]; if (d) d.up++; });
       k.created = r[0].length; k.updated = r[1].length; k.prevComments = r[2]; k.prevCreated = r[3]; k.prevUpdated = r[4]; k.stale12 = r[5];
-      S.newPages = r[0].map(function(p){ var h = p.history || {}, a = (p.ancestors || []).map(function(x){ return txt(x.title); });
-        return { k: txt(p.title), url: p._links && p._links.webui ? base + p._links.webui : '', by: txt(h.createdBy && h.createdBy.displayName), date: txt(h.createdDate).slice(0, 10), rub: a.length > 1 ? a[1] : (a[0] || '') }; })
+      S.newPages = r[0].map(function(p){ var h = p.history || {};
+        return { k: txt(p.title), url: p._links && p._links.webui ? base + p._links.webui : '', by: txt(h.createdBy && h.createdBy.displayName), date: txt(h.createdDate).slice(0, 10), rub: rubOf(p) }; })
         .sort(function(a, b){ return a.date < b.date ? 1 : -1; });
       $('edit').innerHTML = dayChart(S.days, [{key:'cr', name:'fiche(s) créée(s)', color:'#22C55E'}, {key:'up', name:'fiche(s) mise(s) à jour', color:'#0088CE'}], false);
       $('newp').innerHTML = S.newPages.length ? '<table><tr><th>Fiche</th><th>Rubrique</th><th>Auteur</th><th>Créée le</th></tr>' + S.newPages.slice(0, 100).map(function(p){
@@ -383,26 +443,14 @@ $script:BtDashJs = @'
     });
   }
 
-  // Rubrique (page parente de niveau 1) et date de dernière mise à jour des pages commentées.
+  // Commentaires par rubrique TAM (page de départ dont dépend la fiche, lue par inScope).
   function rubriques(S){
-    var ids = Object.keys(S.pages).map(function(k){ return S.pages[k].id; }).filter(function(x){ return x; }), chunks = [];
-    S.meta = {};
-    for (var i = 0; i < ids.length && i < 600; i += 40) chunks.push(ids.slice(i, i + 40));
-    return chunks.reduce(function(p, ch){
-      return p.then(function(){
-        return searchAll('id in (' + ch.join(',') + ')', 'ancestors,version', 60).then(function(res){
-          res.forEach(function(c){ var a = (c.ancestors || []).map(function(x){ return txt(x.title); });
-            S.meta[txt(c.id)] = { rub: a.length > 1 ? a[1] : txt(c.title), lu: txt(c.version && c.version.when) }; });   // a[0] = accueil de l'espace
-        });
-      });
-    }, Promise.resolve()).catch(function(e){ log('[DASH] rubriques -> ' + e.message); }).then(function(){
-      var m = {};
-      Object.keys(S.pages).forEach(function(pk){ var p = S.pages[pk], r = (S.meta[p.id] || {}).rub || '(non classée)'; m[r] = (m[r] || 0) + p.n; });
-      var list = Object.keys(m).map(function(k){ return { k: k, n: m[k] }; }).sort(function(a, b){ return b.n - a.n; });
-      if (list.length > 8) { var rest = list.slice(7).reduce(function(s, x){ return s + x.n; }, 0); list = list.slice(0, 7).concat([{ k: 'Autres', n: rest }]); }
-      S.rub = list;
-      $('rub').innerHTML = donut(list);
-    });
+    var m = {};
+    Object.keys(S.pages).forEach(function(pk){ var p = S.pages[pk], r = (S.meta[p.id] || {}).rub || '(non classée)'; m[r] = (m[r] || 0) + p.n; });
+    var list = Object.keys(m).map(function(k){ return { k: k, n: m[k] }; }).sort(function(a, b){ return b.n - a.n; });
+    if (list.length > 8) { var rest = list.slice(7).reduce(function(s, x){ return s + x.n; }, 0); list = list.slice(0, 7).concat([{ k: 'Autres', n: rest }]); }
+    S.rub = list;
+    $('rub').innerHTML = donut(list);
   }
 
   // « J'aime » des fiches les plus commentées (API Likes ; absente sur certaines instances).
@@ -420,13 +468,13 @@ $script:BtDashJs = @'
 
   // Consultations : essais d'API Confluence Analytics (journalisés pour calibrage).
   var viewTried = false;
-  function views(from, to){
+  function views(S, from, to){
     var sp = P.space ? '&spaceKey=' + encodeURIComponent(P.space) : '';
     var cands = [
-      '/rest/confanalytics/1.0/instance/topContent?limit=15&fromDate=' + from + '&toDate=' + to + sp,
-      '/rest/confanalytics/1.0/content/topViewed?limit=15&fromDate=' + from + '&toDate=' + to + sp,
-      '/rest/confanalytics/1.0/space/topContent?limit=15&fromDate=' + from + '&toDate=' + to + sp,
-      '/rest/popular/1/stream/content?days=30&pageSize=15'
+      '/rest/confanalytics/1.0/instance/topContent?limit=100&fromDate=' + from + '&toDate=' + to + sp,
+      '/rest/confanalytics/1.0/content/topViewed?limit=100&fromDate=' + from + '&toDate=' + to + sp,
+      '/rest/confanalytics/1.0/space/topContent?limit=100&fromDate=' + from + '&toDate=' + to + sp,
+      '/rest/popular/1/stream/content?days=30&pageSize=100'
     ];
     function pick(j){
       var arr = Array.isArray(j) ? j : (j && (j.results || j.content || j.items || j.data || j.rows)) || [];
@@ -435,8 +483,8 @@ $script:BtDashJs = @'
         var k = txt(c.title || o.title || o.name);
         var n = +(o.views || o.viewCount || o.count || o.total || o.value || (o.statistics && o.statistics.views) || 0);
         var u = txt((c._links && c._links.webui) || o.url || o.link);
-        return { k: k, n: n, url: u ? (/^https?:/.test(u) ? u : base + u) : '' };
-      }).filter(function(x){ return x.k && x.n > 0; });
+        return { id: txt(c.id || o.contentId || o.id), k: k, n: n, url: u ? (/^https?:/.test(u) ? u : base + u) : '' };
+      }).filter(function(x){ return x.k && x.n > 0 && /^\d+$/.test(x.id); });
     }
     var i = 0;
     function next(){
@@ -445,10 +493,83 @@ $script:BtDashJs = @'
       return get(u).then(function(j){
         var list = pick(j);
         if (!viewTried) log('[DASH] consultations ' + u.split('?')[0] + ' -> OK, ' + list.length + ' élément(s) ; clés=' + Object.keys(j || {}).slice(0, 12).join(','));
-        return list.length ? list : next();
+        if (!list.length) return next();
+        // Classement de tout le site : seules les fiches du périmètre TAM sont gardées.
+        return inScope(list.map(function(x){ return { container: { id: x.id }, v: x }; }), S.meta)
+          .then(function(l){ return l.length ? l.map(function(x){ return x.v; }) : next(); });
       }, function(e){ if (!viewTried) log('[DASH] consultations ' + u.split('?')[0] + ' -> ' + e.message); return next(); });
     }
     return next().then(function(r){ viewTried = true; return r; });
+  }
+
+  // Consultations PAR PERSONNE (suivi des TAM par les référents techniques) : module Confluence
+  // Analytics, avec les droits de l'utilisateur connecté. API interne NON documentée : un premier
+  // appel sur une fiche dit si elle répond ; le reste (une requête par fiche) part sur demande.
+  function viewsOf(id, from, to){
+    return get('/rest/confanalytics/1.0/content/viewsByUser?contentId=' + id + '&contentType=page&type=total&timezone=' + encodeURIComponent('GMT+00:00')
+      + '&fromDate=' + encodeURIComponent(D(from).toISOString()) + '&toDate=' + encodeURIComponent(addDays(D(to), 1).toISOString()));
+  }
+  // Lignes { personne, vues } d'une réponse dont la forme exacte reste à confirmer sur le terrain.
+  function pickPeople(j){
+    var arr = Array.isArray(j) ? j : null;
+    if (!arr && j) Object.keys(j).some(function(k){ if (Array.isArray(j[k])) { arr = j[k]; return true; } });
+    return (arr || []).map(function(o){
+      var u = (o && typeof o.user === 'object' && o.user) || o || {};
+      var n = [o.views, o.viewCount, o.total, o.count, o.value].filter(function(x){ return typeof x === 'number'; })[0];
+      return { u: txt(u.displayName || u.fullName || u.userFullName || u.name || u.username || u.userName || (typeof o.user === 'string' ? o.user : '') || u.userKey), n: n || 0 };
+    }).filter(function(x){ return x.u && x.n > 0; });
+  }
+  function probePeople(S, from, to, alive){
+    // Fiches à interroger : les plus récemment modifiées du périmètre.
+    var cql = 'type = page' + SPACE + SCOPE + ' ORDER BY lastmodified DESC';
+    searchAll(cql, '', P.viewMax).then(function(pages){
+      pages = pages.slice(0, P.viewMax);
+      if (!alive() || !pages.length) return;
+      return viewsOf(txt(pages[0].id), from, to).then(function(j){
+        // Journal : noms des champs seulement, jamais de nom de personne ni de valeur.
+        var a0 = Array.isArray(j) ? j[0] : null; if (!a0 && j) Object.keys(j).some(function(k){ if (Array.isArray(j[k])) { a0 = j[k][0]; return true; } });
+        log('[DASH] consultations par personne -> OK ; ' + (a0 && typeof a0 === 'object' ? 'champs=' + Object.keys(a0).slice(0, 12).join(',') : 'aucune ligne lisible (' + Object.keys(j || {}).length + ' clé(s))'));
+        if (!alive()) return;
+        $('pnote').textContent = pages.length + ' fiche(s) TAM à interroger' + (pages.length >= P.viewMax ? ' (limitées aux plus récemment modifiées)' : '') + '.';
+        $('pgo').hidden = false; $('pgo').disabled = false;
+        $('pgo').onclick = function(){ $('pgo').disabled = true; loadPeople(S, pages, from, to, alive); };
+      });
+    }).catch(function(e){
+      log('[DASH] consultations par personne -> ' + e.message);
+      if (alive()) $('pnote').textContent = 'Consultations par personne indisponibles sur cette instance (' + e.message + ') : module de statistiques absent, ou droits insuffisants.';
+    });
+  }
+  function loadPeople(S, pages, from, to, alive){
+    var who = {}, byPage = [], i = 0, done = 0, ko = 0;
+    function worker(){
+      if (i >= pages.length || !alive()) return Promise.resolve();
+      var p = pages[i++];
+      return viewsOf(txt(p.id), from, to).then(function(j){
+        var l = pickPeople(j), n = 0;
+        l.forEach(function(x){ n += x.n; var w = who[x.u] || (who[x.u] = { k: x.u, n: 0, p: 0 }); w.n += x.n; w.p++; });
+        if (n) byPage.push({ k: txt(p.title), n: n, u: l.length, url: p._links && p._links.webui ? base + p._links.webui : '' });
+      }, function(){ ko++; }).then(function(){
+        done++; if (alive()) $('pnote').textContent = 'Lecture des consultations… ' + done + ' / ' + pages.length;
+        return worker();
+      });
+    }
+    // Trois requêtes à la fois au plus : ne pas charger le serveur Confluence.
+    return Promise.all([worker(), worker(), worker()]).then(function(){
+      if (!alive()) return;
+      var list = Object.keys(who).map(function(k){ return who[k]; }).sort(function(a, b){ return b.n - a.n; });
+      byPage.sort(function(a, b){ return b.n - a.n; });
+      log('[DASH] consultations par personne : ' + list.length + ' personne(s), ' + pages.length + ' fiche(s) lue(s), ' + ko + ' échec(s)');
+      $('pgo').hidden = true;
+      $('pnote').textContent = list.length + ' personne(s) sur ' + pages.length + ' fiche(s) TAM, du ' + fr(from) + ' au ' + fr(to) + (ko ? ' — ' + ko + ' fiche(s) non lue(s) : chiffres partiels' : '') + '.';
+      $('people').innerHTML = list.length ? '<table><tr><th>Personne</th><th>Vues</th><th>Fiches différentes consultées</th></tr>' + list.slice(0, 500).map(function(w){
+          return '<tr><td>' + esc(w.k) + '</td><td>' + w.n + '</td><td>' + w.p + '</td></tr>'; }).join('') + '</table>' : '<p class="note">Aucune consultation sur la période.</p>';
+      if (last && last.done) last.people = list.slice(0, 2000);
+      if (byPage.length) {
+        S.views = byPage.slice(0, 50); S.viewsSource = 'Consultations (statistiques Confluence)';
+        $('vnote').textContent = 'Source : statistiques de consultation Confluence.'; $('views').innerHTML = bars(byPage.slice(0, 12), byPage[0].n, true);
+        if (last && last.done) { last.views = S.views; last.viewsSource = S.viewsSource; }
+      }
+    });
   }
 
   // ---------- export « page HTML » autonome ----------
@@ -459,7 +580,7 @@ $script:BtDashJs = @'
     if (!last || !last.done) { $('st').textContent = 'Rien à exporter : attendez la fin du chargement.'; return; }
     var blocks = [];
     function san(root){
-      Array.prototype.forEach.call(root.querySelectorAll('script,iframe,object,embed,foreignObject,link,meta,style,form,input'), function(e){ e.remove(); });
+      Array.prototype.forEach.call(root.querySelectorAll('.noexp,script,iframe,object,embed,foreignObject,link,meta,style,form,input'), function(e){ e.remove(); });
       Array.prototype.forEach.call(root.querySelectorAll('*'), function(e){
         Array.prototype.slice.call(e.attributes).forEach(function(a){ if (/^on/i.test(a.name) || a.name === 'contenteditable') e.removeAttribute(a.name); });
         if (e.tagName === 'A') {
@@ -488,13 +609,13 @@ $script:BtDashJs = @'
     });
     // JSON dans un <script type="application/json"> : « < » échappé (pas de sortie du bloc).
     var data = JSON.stringify(last).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-    var sub = 'Du ' + fr(last.from) + ' au ' + fr(last.to) + ' · exporté le ' + new Date().toLocaleString('fr-FR') + (P.ver ? ' · Biblio-Tech ' + P.ver : '') + (last.truncated ? ' · limite de chargement atteinte' : '');
+    var sub = 'Du ' + fr(last.from) + ' au ' + fr(last.to) + ' · exporté le ' + new Date().toLocaleString('fr-FR') + (P.ver ? ' · Biblio-Tech ' + P.ver : '') + (last.truncated ? ' · limite de chargement atteinte' : '') + ' · périmètre TAM : ' + last.scope.join(', ');
     var html = '<!doctype html>\n<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
       + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; img-src data: blob:">'
-      + '<title>' + esc('Biblio-Tech · Tableau de bord du ' + fr(last.from) + ' au ' + fr(last.to)) + '</title><style>'
+      + '<title>' + esc('Biblio-Tech · Tableau de bord TAM du ' + fr(last.from) + ' au ' + fr(last.to)) + '</title><style>'
       + ':root{' + VD + '} @media (prefers-color-scheme: light){:root:not([data-theme=dark]){' + VL + '}} :root[data-theme=light]{' + VL + '}'
       + CSS + EXPORT_CSS + '</style></head><body>'
-      + '<header class="top"><div><h1 id="ttl">📊 Tableau de bord Biblio-Tech</h1><div class="sub">' + esc(sub) + '</div></div><div class="tb" id="tb"></div></header>'
+      + '<header class="top"><div><h1 id="ttl">📊 Tableau de bord Biblio-Tech · TAM</h1><div class="sub">' + esc(sub) + '</div></div><div class="tb" id="tb"></div></header>'
       + '<main id="grid">' + blocks.join('') + '</main>'
       + '<script type="application/json" id="bt-data">' + data + '</' + 'script>'
       + '<script>(' + btExportApp.toString() + ')();</' + 'script></body></html>';
@@ -775,7 +896,7 @@ function New-BtDashboardWorkbook {
     param($Data, [string]$Path, [string]$Version = '')
     $xl = $null; $wb = $null
     $sheets = @('Synthèse', 'Par jour', 'Sans réponse', 'Pages commentées', 'Consignes phares', 'Nouvelles consignes',
-        'Fiches à revoir', 'Rubriques', 'Jours-heures', 'J''aime', 'Contributeurs')
+        'Fiches à revoir', 'Rubriques', 'Jours-heures', 'J''aime', 'Contributeurs', 'Vues par personne')
     try {
         $xl = New-Object -ComObject Excel.Application
         $xl.Visible = $false; $xl.DisplayAlerts = $false; $xl.ScreenUpdating = $false
@@ -867,6 +988,13 @@ function New-BtDashboardWorkbook {
         $nU = & $simple $S['Contributeurs'] $Data.topUsers 'Contributeur' 'Commentaires'
         $nR = & $simple $S['Rubriques'] $Data.rubriques 'Rubrique' 'Commentaires'
 
+        # --- Consultations par personne (si elles ont été chargées dans le tableau de bord).
+        $ws = $S['Vues par personne']
+        & $head $ws @('Personne', 'Vues', 'Fiches différentes consultées') @(40, 12, 30)
+        $ws.Columns.Item(1).NumberFormat = '@'
+        $l = & $newList; foreach ($p in @($Data.people | Where-Object { $_ })) { $l.Add([object[]]@([string]$p.k, [double]$p.n, [double]$p.p)) }
+        if ($l.Count) { & $put $ws 2 1 $l } else { & $one $ws 2 1 'Non chargées ou indisponibles au moment de l''export' }
+
         # --- Nouvelles consignes.
         $ws = $S['Nouvelles consignes']
         & $head $ws @('Fiche', 'Rubrique', 'Auteur', 'Créée le') @(70, 30, 26, 14)
@@ -900,7 +1028,7 @@ function New-BtDashboardWorkbook {
         # --- Synthèse : indicateurs + graphiques natifs.
         $ws = $S['Synthèse']
         $k = $Data.k
-        & $one $ws 1 1 'Tableau de bord Biblio-Tech'
+        & $one $ws 1 1 'Tableau de bord Biblio-Tech · périmètre TAM'
         $ws.Cells.Item(1, 1).Font.Size = 18; $ws.Cells.Item(1, 1).Font.Bold = $true
         & $one $ws 2 1 ("Période du $($Data.from) au $($Data.to)  ·  extrait le $(Get-Date -Format 'dd/MM/yyyy HH:mm')" + $(if ($Version) { "  ·  Biblio-Tech $Version" } else { '' }))
         $ws.Cells.Item(2, 1).Font.Color = 0x808080
@@ -913,13 +1041,15 @@ function New-BtDashboardWorkbook {
         $kp.Add([object[]]@('', '', '', '', ''))
         $kp.Add([object[]]@('Pages commentées', 'Contributeurs', 'Nouvelles fiches', 'Fiches mises à jour', 'Fiches > 12 mois sans MAJ'))
         $kp.Add([object[]]@([double]$k.pagesCommented, [double]$k.users, (& $num $k.created), (& $num $k.updated), (& $num $k.stale12)))
-        $kp.Add([object[]]@('', '', (& $pct $k.created $k.prevCreated), (& $pct $k.updated $k.prevUpdated), 'sur toute la base'))
+        $kp.Add([object[]]@('', '', (& $pct $k.created $k.prevCreated), (& $pct $k.updated $k.prevUpdated), 'sur le périmètre TAM'))
         & $put $ws 4 1 $kp
         foreach ($rr in @(4, 8)) { $ws.Range("A$($rr):E$($rr)").Font.Color = 0x808080 }
         foreach ($rr in @(5, 9)) { $g = $ws.Range("A$($rr):E$($rr)"); $g.Font.Size = 20; $g.Font.Bold = $true; $g.HorizontalAlignment = -4131 }
         foreach ($rr in @(6, 10)) { $ws.Range("A$($rr):E$($rr)").Font.Color = 0x808080; $ws.Range("A$($rr):E$($rr)").Font.Italic = $true }
         foreach ($c in 1..10) { $ws.Columns.Item($c).ColumnWidth = 24 }
         if ($Data.truncated) { & $one $ws 11 1 '(limite de chargement atteinte : chiffres partiels)' }
+        & $one $ws 3 1 ('Périmètre : ' + (@($Data.scope) -join ' · '))
+        $ws.Cells.Item(3, 1).Font.Color = 0x808080
         & $one $ws 12 1 'Ouvrir Biblio-Tech (Confluence)'
         & $link $ws 12 1 ([string]$Data.base) 'Ouvrir Biblio-Tech (Confluence)'
 
@@ -1015,11 +1145,105 @@ function Open-BtDashboardLink {
     Open-BtReader $Ctx ([pscustomobject]@{ url = $page; title = $t.Substring(0, [Math]::Min(300, $t.Length)) }) -Url $u
 }
 
+# Pages de départ du périmètre TAM : @{ id; t; u }. Imposées par config.ps1 (DashScopePages), sinon
+# liens de la ou des sections de l'accueil dont le titre contient DashScopeTitle (mot entier).
+# Vide si introuvables : le tableau de bord l'affiche, il ne montre JAMAIS tout le site à la place.
+function Get-BtDashScope {
+    param($Ctx)
+    $cfg = $Ctx.Config
+    $seen = @{}
+    $fixed = @($cfg.DashScopePages | Where-Object { [string]$_ -match '^\d{1,19}$' })
+    if ($fixed.Count) { return @($fixed | ForEach-Object { @{ id = [string]$_; t = ''; u = '' } }) }
+    if (-not $cfg.DashScopeTitle) { return @() }
+    $rx = '(?i)(?<![\p{L}\p{Nd}])' + [regex]::Escape([string]$cfg.DashScopeTitle) + 's?(?![\p{L}\p{Nd}])'
+    $site = ([uri][string]$cfg.BaseUrl).Host
+    $out = @()
+    foreach ($s in @($Ctx.Home.Sections | Where-Object { $_ -and [string]$_.title -match $rx })) {
+        foreach ($l in @($s.links | Where-Object { $_ -and -not $_.ext })) {
+            $u = $null; try { $u = [uri][string]$l.u } catch { }
+            if (-not $u -or -not $u.IsAbsoluteUri -or $u.Host -ne $site) { continue }
+            $id = [string]$l.id
+            if ($id -eq [string]$cfg.HomePageId) { continue }           # l'accueil couvrirait tout le site
+            $key = if ($id) { $id } else { $u.AbsolutePath }
+            if ($seen[$key]) { continue }
+            $seen[$key] = $true
+            $out += @{ id = $id; t = [string]$l.t; u = $u.AbsoluteUri }
+        }
+    }
+    return $out
+}
+
+# Page Confluence légère (JSON) servant d'origine à la page injectée.
+function Get-BtDashUrl {
+    param($Ctx)
+    return ($Ctx.Config.BaseUrl.TrimEnd('/') + '/rest/api/user/current')
+}
+
+# (Re)crée le WebView du tableau de bord dans sa fenêtre et charge la page.
+function New-BtDashWebView {
+    param($Ctx)
+    $d = $Ctx.Dash
+    $box = $d.Window.FindName('Host')
+    $box.Children.Clear()
+    if ($d.WebView) { try { $d.WebView.Dispose() } catch { } }
+    $wv = New-BtWebView $Ctx
+    [void]$box.Children.Add($wv)
+    $d.WebView = $wv
+    $wv.add_CoreWebView2InitializationCompleted({ param($s, $e)
+        if (-not $e.IsSuccess) { Write-BtLog "[DASH] Init WebView2 KO : $($e.InitializationException.Message)"; return }
+        $cw = $s.CoreWebView2
+        Set-BtWebTheme $script:Ctx $s           # la page suit le thème Windows (prefers-color-scheme)
+        Set-BtWebHardening $script:Ctx $cw -WebMessages   # messages web : seul ce WebView en reçoit
+        # Liens des listes -> navigateur par défaut.
+        $cw.add_NewWindowRequested({ param($a, $b) $b.Handled = $true; Open-BtExternal ([string]$b.Uri) })
+        # Navigation du tableau de bord : Confluence uniquement (aucun autre site ne peut s'y
+        # charger, donc aucun autre site ne peut lui poster de message).
+        $cw.add_NavigationStarting({ param($a, $b)
+            $u = $null; try { $u = [uri]$b.Uri } catch { }
+            if ($u -and ($u.Scheme -eq 'about' -or $u.Scheme -eq 'data')) { return }
+            if (-not $u -or $u.Host -ne $script:Ctx.ConfHost) { $b.Cancel = $true; Write-BtLog "[SECU] Tableau de bord : navigation bloquée ($([string]$b.Uri))." } })
+        # Diagnostics remontés par la page -> journal de l'appli ; demande d'export Excel.
+        # Seuls les messages de la page Confluence sont pris en compte.
+        $cw.add_WebMessageReceived({ param($a, $b)
+            $src = ''; try { $src = ([uri]$b.Source).Host } catch { }
+            if ($src -ne $script:Ctx.ConfHost) { Write-BtLog "[SECU] Message web ignoré (origine $src)."; return }
+            $m = ''; try { $m = [string]$b.TryGetWebMessageAsString() } catch { }
+            if ($m.StartsWith('EXPORT:')) { Export-BtDashboardExcel $script:Ctx $m.Substring(7) }
+            elseif ($m.StartsWith('EXPORTHTML:')) { Export-BtDashboardHtml $script:Ctx $m.Substring(11) }
+            elseif ($m.StartsWith('OPEN:')) { Open-BtDashboardLink $script:Ctx $m.Substring(5) }
+            elseif ($m) {
+                # Une ligne de journal, bornée : pas d'injection de fausses lignes.
+                $m = ($m -replace '[\r\n\x00-\x1F]', ' ')
+                Write-BtLog $m.Substring(0, [Math]::Min(500, $m.Length))
+            } })
+    })
+    $wv.add_NavigationCompleted({ param($s, $e)
+        $c = $script:Ctx
+        $u = $null; try { $u = $s.Source } catch { }
+        if (-not $u -or $u.Scheme -eq 'about' -or $u.Scheme -eq 'data') { return }
+        if ($u.Host -ne $c.ConfHost -or $u.AbsolutePath -match '(?i)/(login|dologin|authenticate)\.action') {
+            Write-BtLog '[DASH] Session non valide : tableau de bord non chargé.'
+            try { $s.NavigateToString('<body style="background:#0F172A;color:#E2E8F0;font:14px Segoe UI;padding:40px">Connexion à Confluence requise : connectez-vous depuis la fenêtre principale de Biblio-Tech puis rouvrez le tableau de bord.</body>') } catch { }
+            return
+        }
+        $p = @{ base = $c.Config.BaseUrl.TrimEnd('/'); space = [string]$c.Config.SpaceKey; max = [int]$c.Config.DashMaxComments; viewMax = [int]$c.Config.DashViewPages; homeId = [string]$c.Config.HomePageId; scope = @(Get-BtDashScope $c); ver = [string]$c.Config.Version } | ConvertTo-Json -Compress -Depth 4
+        try { [void]$s.CoreWebView2.ExecuteScriptAsync($script:BtDashJs.Replace('__P__', $p)) } catch { Write-BtLog "[DASH] Injection KO : $($_.Exception.Message)" }
+    })
+    $wv.Source = [uri](Get-BtDashUrl $Ctx)
+}
+
 function Show-BtDashboard {
     param($Ctx)
     if ($Ctx.Demo) { Show-BtFlash $Ctx 'Tableau de bord indisponible en mode démonstration.'; return }
     if (-not $script:BtWebView2Ok) { Show-BtFlash $Ctx 'WebView2 absent : tableau de bord indisponible.'; return }
     if (-not $Ctx.Ready) { Show-BtFlash $Ctx 'Connexion à Confluence requise pour le tableau de bord.'; return }
+    # Le périmètre TAM vient de l'accueil : s'il est en cours de lecture, ouverture juste après.
+    if (-not @(Get-BtDashScope $Ctx).Count -and (-not $Ctx.Home.At -or $Ctx.Home.Probe.Phase -ne '')) {
+        $Ctx.Dash.Want = $true
+        Show-BtFlash $Ctx 'Lecture du périmètre TAM : le tableau de bord s''ouvre dans un instant…'
+        return
+    }
+    $Ctx.Dash.Want = $false
     $d = $Ctx.Dash
     if (-not $d.Window) {
         $win = [System.Windows.Markup.XamlReader]::Parse($script:BtDashXaml)
@@ -1028,56 +1252,16 @@ function Show-BtDashboard {
         $ico = New-BtImageSource (Get-BtAppIconPath 'png') 64
         if ($ico) { $win.Icon = $ico }
         Register-BtWindowIcon $win
-        $wv = New-BtWebView $Ctx
-        [void]$win.FindName('Host').Children.Add($wv)
-        $d.Window = $win; $d.WebView = $wv
-        $wv.add_CoreWebView2InitializationCompleted({ param($s, $e)
-            if (-not $e.IsSuccess) { Write-BtLog "[DASH] Init WebView2 KO : $($e.InitializationException.Message)"; return }
-            $cw = $s.CoreWebView2
-            Set-BtWebTheme $script:Ctx $s           # la page suit le thème Windows (prefers-color-scheme)
-            Set-BtWebHardening $script:Ctx $cw -WebMessages   # messages web : seul ce WebView en reçoit
-            # Liens des listes -> navigateur par défaut.
-            $cw.add_NewWindowRequested({ param($a, $b) $b.Handled = $true; Open-BtExternal ([string]$b.Uri) })
-            # Navigation du tableau de bord : Confluence uniquement (aucun autre site ne peut s'y
-            # charger, donc aucun autre site ne peut lui poster de message).
-            $cw.add_NavigationStarting({ param($a, $b)
-                $u = $null; try { $u = [uri]$b.Uri } catch { }
-                if ($u -and ($u.Scheme -eq 'about' -or $u.Scheme -eq 'data')) { return }
-                if (-not $u -or $u.Host -ne $script:Ctx.ConfHost) { $b.Cancel = $true; Write-BtLog "[SECU] Tableau de bord : navigation bloquée ($([string]$b.Uri))." } })
-            # Diagnostics remontés par la page -> journal de l'appli ; demande d'export Excel.
-            # Seuls les messages de la page Confluence sont pris en compte.
-            $cw.add_WebMessageReceived({ param($a, $b)
-                $src = ''; try { $src = ([uri]$b.Source).Host } catch { }
-                if ($src -ne $script:Ctx.ConfHost) { Write-BtLog "[SECU] Message web ignoré (origine $src)."; return }
-                $m = ''; try { $m = [string]$b.TryGetWebMessageAsString() } catch { }
-                if ($m.StartsWith('EXPORT:')) { Export-BtDashboardExcel $script:Ctx $m.Substring(7) }
-                elseif ($m.StartsWith('EXPORTHTML:')) { Export-BtDashboardHtml $script:Ctx $m.Substring(11) }
-                elseif ($m.StartsWith('OPEN:')) { Open-BtDashboardLink $script:Ctx $m.Substring(5) }
-                elseif ($m) {
-                    # Une ligne de journal, bornée : pas d'injection de fausses lignes.
-                    $m = ($m -replace '[\r\n\x00-\x1F]', ' ')
-                    Write-BtLog $m.Substring(0, [Math]::Min(500, $m.Length))
-                } })
-        })
-        $wv.add_NavigationCompleted({ param($s, $e)
-            $c = $script:Ctx
-            $u = $null; try { $u = $s.Source } catch { }
-            if (-not $u -or $u.Scheme -eq 'about' -or $u.Scheme -eq 'data') { return }
-            if ($u.Host -ne $c.ConfHost -or $u.AbsolutePath -match '(?i)/(login|dologin|authenticate)\.action') {
-                Write-BtLog '[DASH] Session non valide : tableau de bord non chargé.'
-                try { $s.NavigateToString('<body style="background:#0F172A;color:#E2E8F0;font:14px Segoe UI;padding:40px">Connexion à Confluence requise : connectez-vous depuis la fenêtre principale de Biblio-Tech puis rouvrez le tableau de bord.</body>') } catch { }
-                return
-            }
-            $p = @{ base = $c.Config.BaseUrl.TrimEnd('/'); space = [string]$c.Config.SpaceKey; max = [int]$c.Config.DashMaxComments; ver = [string]$c.Config.Version } | ConvertTo-Json -Compress
-            try { [void]$s.CoreWebView2.ExecuteScriptAsync($script:BtDashJs.Replace('__P__', $p)) } catch { Write-BtLog "[DASH] Injection KO : $($_.Exception.Message)" }
-        })
+        $d.Window = $win
         $win.Add_Closing({ param($s, $e) if (-not $script:Ctx.Quitting) { $e.Cancel = $true; $s.Hide() } })
-        # Page Confluence légère (JSON) servant d'origine à la page injectée.
-        $wv.Source = [uri]($Ctx.Config.BaseUrl.TrimEnd('/') + '/rest/api/user/current')
+        New-BtDashWebView $Ctx
         Write-BtLog '[DASH] Tableau de bord ouvert.'
     } elseif (-not $d.Window.IsVisible) {
-        # Réouverture : on recharge pour repartir de données fraîches.
-        try { $d.WebView.Reload() } catch { }
+        # Réouverture : on repart de l'adresse d'origine (données fraîches). Un simple Reload()
+        # rechargeait aussi la page « Connexion requise », même une fois reconnecté.
+        $dead = -not $d.WebView.CoreWebView2      # navigateur intégré arrêté entre-temps
+        if ($dead) { New-BtDashWebView $Ctx }
+        else { try { Set-BtWebUrl $d.WebView (Get-BtDashUrl $Ctx) } catch { Write-BtLog "[DASH] Rechargement KO : $($_.Exception.Message)" } }
     }
     $d.Window.Show()
     if ($d.Window.WindowState -eq [System.Windows.WindowState]::Minimized) { $d.Window.WindowState = [System.Windows.WindowState]::Normal }

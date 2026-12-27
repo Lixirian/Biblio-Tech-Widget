@@ -23,7 +23,7 @@ besoin aide aider svp merci bonjour stp hello là ici alors donc car mais comme 
 avoir eu fois depuis puisque lorsque lors chaque même cas quoi rien
 moi toi donne donnez donner montre montrez montrer affiche affichez afficher sors sortez sortir sort liste listez lister
 trouve trouvez retrouve retrouver envoie envoyer indique indiquer dis dites voir obtenir connaître connaitre souhaite souhaiterais
-concerne concernent concernant concernée concernées propos sujet relatif relative relatifs relatives rapport traite traitent parle parlent
+concerne concernent concernant concernée concernées suis pourrais pourrait pourriez devrais devrait faudrait propos sujet relatif relative relatifs relatives rapport traite traitent parle parlent
 info infos information informations renseignement renseignements documentation doc docs élément éléments existe existent existant est-ce documenté documentée documentés documentées
 '@ -split '\s+' | Where-Object { $_ } | ForEach-Object { $script:BtStopWords[$_] = $true }
 
@@ -40,8 +40,14 @@ $script:BtNoise = @(
     "(tout|toutes?) (ce|celles?|ceux) (qui|qu'il y a|que)( (concerne(nt)?|touche(nt)?|traite(nt)?|parle(nt)?|existe(nt)?|a trait))?",
     '(toutes? )?les (infos?|informations?|fiches?|pages?|documents?|docs?|proc[ée]dures?|consignes?|articles?)( (sur|concernant|relatives?|li[ée]es|disponibles?))?',
     '[àa] propos (de|du|des|d)', 'au sujet (de|du|des|d)', 'en (rapport|lien) avec', 'relati(f|ve|fs|ves) (à|a|au|aux)',
-    "qu'est[- ]ce qu'il y a", 'y a[- ]t[- ]il', 'il existe'
+    "qu'est[- ]ce qu'il y a", 'y a[- ]t[- ]il', 'il existe',
+    # Durées et quantités (« depuis 15 minutes », « 3 fois ») : elles décrivent la situation.
+    '(?<!\d)\d+ ?(minutes?|min|heures?|h|jours?|semaines?|mois|ans?|ann[ée]es?|fois|personnes?|utilisateurs?|agents?)'
 )
+
+# Inversions du français (« puis-je », « peut-on », « fonctionne-t-il ») : le pronom est retiré, le
+# verbe reste. « rendez-vous » et « add-on » sont de vrais mots.
+$script:BtInversion = '(?<=\p{L})(?:-t-(?:il|elle|on|ils|elles)|(?<!\brendez)-(?:je|tu|nous|vous)|(?<=t)-(?:il|elle|on|ils|elles))(?![\p{L}\-])'
 
 # Synonymes métier (support poste de travail). Clé = forme saisie ; valeur = variantes
 # cherchées EN PLUS. Les expressions de plusieurs mots sont reconnues telles quelles.
@@ -87,7 +93,7 @@ $script:BtSynonyms = [ordered]@{
 # Intentions reconnues (la première qui correspond l'emporte).
 $script:BtIntents = @(
     @{ Key = 'news';      Label = 'Voir les nouveautés';        Rx = '\b(nouveaut|nouvelles? fiches?|mis(es)? à jour|derni[eè]res?|r[ée]cemment)' }
-    @{ Key = 'incident';  Label = 'Résoudre un incident';       Rx = '\b(erreur|bug|plant|crash|bloqu|marche pas|fonctionne pas|arrive pas|n.arrive|ne r[ée]pond|panne|impossible|probl[eè]me|coup|d[ée]connect|rame|lent)' }
+    @{ Key = 'incident';  Label = 'Résoudre un incident';       Rx = '\b(erreur|bug|plant(?:e|es|é|ée|er|age|ages)\b|crash|bloqu|marche pas|fonctionne pas|arrive pas|n.arrive|ne r[ée]pond|panne|impossible|probl[eè]me|coup|d[ée]connect|rame|lent)' }
     @{ Key = 'procedure'; Label = 'Suivre une procédure';       Rx = '\b(comment|proc[ée]dure|installer|configurer|param[ée]trer|cr[ée]er|demander|ajouter|activer|d[ée]sactiver|pr[ée]parer|[ée]tapes?)' }
     @{ Key = 'definition';Label = 'Comprendre une notion';      Rx = '\b(c.est quoi|qu.est.ce|d[ée]finition|diff[ée]rence|signifie)' }
 )
@@ -99,12 +105,29 @@ $script:BtPeriods = @(
     @{ Rx = 'ce mois|30 derniers jours|mois derni';         Since = '-30d'; Label = '30 derniers jours' }
 )
 
-# Variante « racine* » pour les mots longs (déconnexions -> déconnex*).
+# Variante « racine* » pour les mots longs (déconnexions -> déconnex*). Jamais pour un code
+# (0x80070005, KB5034441) : tronqué, il en désignerait d'autres.
 function Get-BtStem {
     param([string]$Word)
+    if ($Word -match '\d') { return $null }
     $w = $Word.TrimEnd('s', 'x')
     if ($w.Length -lt 8) { return $null }
     return $w.Substring(0, [Math]::Max(5, $w.Length - 3)) + '*'
+}
+
+# Deux groupes de variantes (mot saisi en tête) désignent-ils la MÊME notion ? Oui si chacun
+# cite l'autre (imprimer / imprimante), si l'un cite l'autre qui n'a pas d'entrée propre (mail /
+# outlook), s'ils ont au moins deux variantes communes (mail / email) ou la même racine. Une
+# seule variante commune ne suffit pas : « accès badge » ou « internet wifi » sont DEUX notions,
+# toutes deux exigées (elles étaient fusionnées en « l'une ou l'autre » jusqu'en 1.1.26).
+function Test-BtSameNotion {
+    param([string[]]$A, [string[]]$B)
+    $aInB = $B -contains $A[0]; $bInA = $A -contains $B[0]
+    if ($aInB -and $bInA) { return $true }
+    if ($aInB -and -not $script:BtSynonyms.Contains($A[0])) { return $true }
+    if ($bInA -and -not $script:BtSynonyms.Contains($B[0])) { return $true }
+    $common = @($A | Select-Object -Skip 1 | Where-Object { $B -contains $_ })
+    return ($common.Count -ge 2) -or [bool]@($common | Where-Object { $_.EndsWith('*') }).Count
 }
 
 # Analyse la saisie. Renvoie l'intention, les notions (groupes de variantes),
@@ -124,6 +147,7 @@ function Resolve-BtQuery {
     # La période ne filtre la date de modification que pour « quoi de neuf ? » ;
     # ailleurs (« mon VPN coupe depuis cette semaine ») elle décrit le symptôme.
     if ($a.Intent -ne 'news') { $a.Since = ''; $a.SinceLabel = '' }
+    $norm = [regex]::Replace($norm, $script:BtInversion, ' ')
     foreach ($n in $script:BtNoise) { $norm = [regex]::Replace($norm, ('(?<![\p{L}])' + $n + '(?![\p{L}])'), ' ') }
 
     $words = @($norm -split "[^\p{L}\p{Nd}\-]+" | Where-Object { $_ })
@@ -138,9 +162,11 @@ function Resolve-BtQuery {
         }
     }
     $seen = @{}
-    foreach ($w in @($norm -split "[^\p{L}\p{Nd}\-]+")) {
+    foreach ($w in @($norm -split "[^\p{L}\p{Nd}\-]+" | ForEach-Object { $_.Trim('-') })) {
         if (-not $w -or $w.Length -lt 2 -or $script:BtStopWords.ContainsKey($w) -or $seen.ContainsKey($w)) { continue }
-        if ($w -match '^\d+(e|er|re|[eè]me)?$') { continue }   # « 3e », « 2 » : pas discriminant
+        # « 3e », « 2 » : pas discriminant. Un nombre d'au moins 2 chiffres l'est (windows 11,
+        # office 365, erreur 1603) : il est exigé, tel quel.
+        if ($w -match '^(\d|\d+(e|er|re|[eè]me))$') { continue }
         $seen[$w] = $true
         $v = New-Object System.Collections.Generic.List[string]
         $v.Add($w)
@@ -150,18 +176,21 @@ function Resolve-BtQuery {
         # CIP_CATI…), qu'un ET strict sur le mot exact laissait de côté.
         $stem = Get-BtStem $w
         if ($stem) { $v.Add($stem) }
-        elseif ($w.Length -ge 3 -and $w.Length -le 6 -and $w -match '^[\p{L}\p{Nd}]+$') { $v.Add($w + '*') }
+        elseif ($w.Length -ge 3 -and $w.Length -le 6 -and $w -match '^[\p{L}\p{Nd}]*\p{L}[\p{L}\p{Nd}]*$') { $v.Add($w + '*') }
         # Notion déjà couverte (« imprimer » puis « imprimante ») : fusion des variantes.
         $dup = $null
-        foreach ($g in $groups) { if (@($g | Where-Object { $v.Contains($_) }).Count) { $dup = $g; break } }
+        foreach ($g in $groups) { if (Test-BtSameNotion @($g) $v.ToArray()) { $dup = $g; break } }
         if ($dup) { $groups[$groups.IndexOf($dup)] = @(@($dup) + @($v) | Select-Object -Unique); continue }
         $groups.Add(@($v | Select-Object -Unique))
     }
     # Au-delà de 5 notions, on garde les plus longues (les plus discriminantes).
     if ($groups.Count -gt 5) { $groups = @($groups | Sort-Object { -([string]$_[0]).Length } | Select-Object -First 5) }
+    # Une notion saisie n'est jamais la simple variante d'une autre (« accès » pour « badge ») :
+    # sinon une fiche qui ne parle que de l'une satisferait les deux.
+    $heads = @($groups | ForEach-Object { [string]$_[0] })
     # Copie explicite : un tableau de tableaux ne doit pas être « aplati » par le pipeline.
     $arr = New-Object object[] $groups.Count
-    for ($i = 0; $i -lt $groups.Count; $i++) { $arr[$i] = [string[]]$groups[$i] }
+    for ($i = 0; $i -lt $groups.Count; $i++) { $arr[$i] = [string[]]@($groups[$i] | Where-Object { $_ -eq $heads[$i] -or $heads -notcontains $_ }) }
     $a.Groups = $arr
     $a.Keywords = ((@($a.Phrases) + @($a.Groups | ForEach-Object { $_[0] })) -join ' ').Trim()
     return [pscustomobject]$a
@@ -180,7 +209,10 @@ function Format-BtKeywordClause {
     if (-not $parts.Count) {
         # « Quoi de neuf ? » sans sujet : pas de clause, le tri par date suffit.
         if ($Analysis.Intent -eq 'news') { return '' }
-        return ('{0} ~ "{1}"' -f $Field, (ConvertTo-BtCqlString $Analysis.Raw))
+        # Saisie faite seulement de mots vides : cherchée telle quelle, sans les opérateurs de
+        # Lucene (« ? », « * », « - »…) qui feraient échouer la requête.
+        $plain = ([string]$Analysis.Raw -replace '[^\p{L}\p{Nd}''\u2019]+', ' ').Trim()
+        return ('{0} ~ "{1}"' -f $Field, (ConvertTo-BtCqlString $(if ($plain) { $plain } else { $Analysis.Raw })))
     }
     return ($parts -join $(if ($Relaxed) { ' OR ' } else { ' AND ' }))
 }

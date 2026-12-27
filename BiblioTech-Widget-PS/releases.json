@@ -1,4 +1,23 @@
 {
+    "1.1.28":  [
+                   "Tableau de bord : il porte désormais uniquement sur le périmètre TAM, c'est-à-dire les fiches rattachées à la rubrique « TAM / Gestionnaire en Production » de l'accueil. Commentaires, commentaires sans réponse, délais, nouvelles fiches et exports sont tous concernés.",
+                   "Tableau de bord : nouvel encart « Consultations par personne » (nombre de vues et de fiches TAM différentes consultées), chargé à la demande et repris dans les exports. Il dépend des statistiques de Confluence et de vos droits.",
+                   "Tableau de bord : le périmètre pris en compte est affiché en haut de la page.",
+                   "Connexion plus fiable : après une session expirée, une coupure réseau ou l'arrêt du navigateur intégré (veille prolongée), Biblio-Tech se reconnecte et relance votre recherche tout seul, sans rester bloqué sur « Connexion ».",
+                   "Une recherche tapée pendant la connexion n'est plus perdue : elle part dès que la session est ouverte.",
+                   "« Afficher plus » présente désormais tous les résultats, sans oubli ni doublon ; si la suite ne peut pas être chargée, les résultats déjà affichés restent à l'écran.",
+                   "Recherche plus précise : les nombres comptent (« windows 11 », « erreur 1603 »), les tournures comme « puis-je » ou « peut-on » sont comprises, et « accès badge » exige bien les deux mots.",
+                   "Tableau de bord : il se recharge correctement après une reconnexion.",
+                   "Vos épinglés et votre historique sont protégés par une copie de secours sur votre poste ; « Effacer » l'historique la supprime aussi."
+               ],
+    "1.1.27":  [
+                   "Connexion plus fiable : après une session expirée, une coupure réseau ou l'arrêt du navigateur intégré (veille prolongée), Biblio-Tech se reconnecte et relance votre recherche tout seul, sans rester bloqué sur « Connexion ».",
+                   "Une recherche tapée pendant la connexion n'est plus perdue : elle part dès que la session est ouverte.",
+                   "« Afficher plus » présente désormais tous les résultats, sans oubli ni doublon ; si la suite ne peut pas être chargée, les résultats déjà affichés restent à l'écran.",
+                   "Recherche plus précise : les nombres comptent (« windows 11 », « erreur 1603 »), les tournures comme « puis-je » ou « peut-on » sont comprises, et « accès badge » exige bien les deux mots.",
+                   "Tableau de bord : il se recharge correctement après une reconnexion.",
+                   "Vos épinglés et votre historique sont protégés par une copie de secours sur votre poste ; « Effacer » l'historique la supprime aussi."
+               ],
     "1.1.26":  [
                    "Sécurité renforcée : Biblio-Tech lance désormais les programmes de Windows (PowerShell, Bloc-notes, Explorateur) par leur emplacement exact dans le dossier système, sans jamais les chercher ailleurs sur le poste."
                ],

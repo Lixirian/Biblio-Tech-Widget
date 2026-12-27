@@ -172,6 +172,12 @@ Get-ChildItem -LiteralPath $repo -Recurse -Filter *.ps1 | Where-Object { $_.Full
 }
 if ($bad.Count) { throw ("Erreurs de syntaxe :`n" + ($bad -join "`n")) }
 
+# Tests hors ligne des fonctions pures (tests\Test-BiblioTech.ps1), dans un processus à part :
+# un seul échec bloque la livraison, y compris en -NoPublish.
+$testOut = & (Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tests\Test-BiblioTech.ps1') 2>&1
+if ($LASTEXITCODE -ne 0) { throw ("Tests en échec :`n" + (($testOut | Where-Object { "$_" -notmatch '^PASS' }) -join "`n")) }
+Write-Host ([string]($testOut | Select-Object -Last 1)) -ForegroundColor Green
+
 # --- Zips ---
 if (-not (Test-Path $dist)) { New-Item -ItemType Directory -Path $dist -Force | Out-Null }
 $staging = Join-Path ([System.IO.Path]::GetTempPath()) $name

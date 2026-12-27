@@ -153,9 +153,9 @@ function Format-BtDate {
         if ([datetime]::TryParse($Iso, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$d)) {
             $span = (Get-Date) - $d
             if ($span.TotalMinutes -lt 1) { return "à l'instant" }
-            if ($span.TotalMinutes -lt 60) { return ('il y a {0} min' -f [int]$span.TotalMinutes) }
-            if ($span.TotalHours -lt 24) { return ('il y a {0} h' -f [int]$span.TotalHours) }
-            if ($span.TotalDays -lt 7) { return ('il y a {0} j' -f [int]$span.TotalDays) }
+            if ($span.TotalMinutes -lt 60) { return ('il y a {0} min' -f [Math]::Floor($span.TotalMinutes)) }
+            if ($span.TotalHours -lt 24) { return ('il y a {0} h' -f [Math]::Floor($span.TotalHours)) }
+            if ($span.TotalDays -lt 7) { return ('il y a {0} j' -f [Math]::Floor($span.TotalDays)) }
             return $d.ToString('dd/MM/yyyy')
         }
     }

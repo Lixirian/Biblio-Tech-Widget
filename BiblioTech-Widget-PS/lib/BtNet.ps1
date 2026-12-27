@@ -82,7 +82,19 @@ function Test-BtTrustedHost {
 $script:BtNetErrors = @('HostNameNotResolved', 'CannotConnect', 'ServerUnreachable', 'Timeout',
     'ConnectionTimedOut', 'ConnectionAborted', 'ConnectionReset', 'Disconnected', 'ProxyAuthenticationRequired')
 
+# Charge une adresse. WebView2 IGNORE « Source = » quand l'adresse est déjà celle affichée : la
+# reconnexion (même page d'accueil) ne partait donc jamais, et l'appli restait bloquée sur
+# « Connexion à Confluence… » après une session expirée ou une coupure réseau (jusqu'en 1.1.26).
+# Navigate() recharge toujours ; Source ne sert qu'avant l'initialisation du contrôle.
+function Set-BtWebUrl {
+    param($Wv, [string]$Url)
+    if (-not $Wv) { return }
+    if ($Wv.CoreWebView2) { [void]$Wv.CoreWebView2.Navigate($Url) } else { $Wv.Source = [uri]$Url }
+}
+
 # --- Sonde générique kick -> poll ------------------------------------------
+# États rendus : ceux du JS (OK, AUTH, ERROR), TIMEOUT, et LOST = résultat disparu (page
+# rechargée, navigateur arrêté) -> l'appelant relance sans attendre la fin du délai.
 # -Raw : pour les GROS résultats (plusieurs Mo), le JSON n'est pas décodé ici (ConvertFrom-Json
 # gèlerait la fenêtre) : seuls state / id sont lus en tête de texte, le texte brut (.raw) est
 # décodé ensuite dans une tâche de fond. Le JS doit déposer {state:…, id:…, …} dans cet ordre.
@@ -105,8 +117,13 @@ function Start-BtProbe {
         $Probe.Phase = 'fail'
         return
     }
-    $Probe.Task = $Ctx.WebView.CoreWebView2.ExecuteScriptAsync($KickJs)
-    $Probe.Phase = 'kick'
+    try { $Probe.Task = $Ctx.WebView.CoreWebView2.ExecuteScriptAsync($KickJs); $Probe.Phase = 'kick' }
+    catch { $Probe.Fail = New-BtProbeLost $ExpectId; $Probe.Phase = 'fail' }
+}
+
+function New-BtProbeLost {
+    param([string]$Id)
+    return [pscustomobject]@{ state = 'LOST'; id = $Id; error = 'page rechargée ou navigateur intégré arrêté' }
 }
 
 # Fait avancer la sonde d'un pas (appelée par la pompe). Renvoie $null tant que le
@@ -115,6 +132,7 @@ function Step-BtProbe {
     param($Ctx, $Probe)
     if ($Probe.Phase -eq '') { return $null }
     if ($Probe.Phase -eq 'fail') { $Probe.Phase = ''; return $Probe.Fail }
+    if (-not $Ctx.WebView -or -not $Ctx.WebView.CoreWebView2) { $Probe.Phase = ''; return (New-BtProbeLost $Probe.ExpectId) }
     if (-not $Probe.Task.IsCompleted) {
         if ((Get-Date) -gt $Probe.Deadline.AddSeconds(10)) {
             $Probe.Phase = ''
@@ -127,7 +145,7 @@ function Step-BtProbe {
         $Probe.Task = $Ctx.WebView.CoreWebView2.ExecuteScriptAsync($Probe.PollJs)
         return $null
     }
-    $obj = $null
+    $obj = $null; $raw = $null
     try {
         $raw = $Probe.Task.Result
         if ($raw -and $raw -ne 'null') {
@@ -137,6 +155,8 @@ function Step-BtProbe {
             } else { $obj = $raw | ConvertFrom-Json }
         }
     } catch { }
+    # Le lancement dépose toujours sa globale : « null » = la page a changé entre-temps.
+    if (-not $raw -or $raw -eq 'null') { $Probe.Phase = ''; return (New-BtProbeLost $Probe.ExpectId) }
     $ready = ($obj -and -not ($obj -is [string]) -and $obj.state -and $obj.state -ne 'PENDING')
     if ($ready -and $Probe.ExpectId -and ([string]$obj.id -ne $Probe.ExpectId)) { $ready = $false }
     if ($ready) { $Probe.Phase = ''; return $obj }

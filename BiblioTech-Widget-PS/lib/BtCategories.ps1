@@ -203,6 +203,7 @@ function Complete-BtCategScan {
         if (-not $err -and $R.raw) { $m = [regex]::Match([string]$R.raw, '"error":"((?:[^"\\]|\\.)*)"'); if ($m.Success) { $err = $m.Groups[1].Value } }
         Write-BtLog "[CATEG] Échec de l'analyse ($($R.state) $err) : index inchangé."
         if ($c.Manual) { Show-BtFlash $Ctx "Analyse des catégories impossible : $err" }
+        elseif ($R.state -eq 'LOST') { $c.AutoAt = (Get-Date).AddSeconds(60) }     # page rechargée : reprise un peu plus tard
         return
     }
     Write-BtLog ("[CATEG] Réponse reçue ({0} Ko) : traitement en arrière-plan." -f [int](([string]$R.raw).Length / 1024))

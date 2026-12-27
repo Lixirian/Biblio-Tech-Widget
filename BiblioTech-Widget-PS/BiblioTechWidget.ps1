@@ -81,9 +81,10 @@ $script:Ctx = @{
     NextInfoAt = (Get-Date).AddMinutes($Config.SessionCheckMin)
     NetRetryAt = $null
     Search     = @{
-        Probe = (New-BtProbe 'search'); Pending = $null; Active = $null
+        # Deux emplacements : les récents de l'accueil n'écrasent jamais une recherche en attente.
+        Probe = (New-BtProbe 'search'); Pending = $null; PendingRecent = $null; Active = $null
         Typed = ''; DebounceAt = $null; ShownQuery = ''; Fresh = $false; Analysis = $null; Relaxed = $false; TitleIds = @(); ShowN = 25
-        Results = @(); Total = 0; More = $false; Error = $null; LastVia = ''; LastMs = 0
+        Results = @(); Total = 0; More = $false; NextStart = 0; Error = $null; MoreError = $null; LastVia = ''; LastMs = 0
         Recent = @(); RecentError = $null
     }
     Update     = @{ Phase = ''; Job = $null; Manual = $false; Available = $null; Target = $null; NextCheck = (Get-Date).AddSeconds(10)
@@ -95,10 +96,10 @@ $script:Ctx = @{
     # les tuiles ; Kids = sous-pages des rubriques (id -> @{ Items; Error; At }).
     Home       = @{ Probe = (New-BtProbe 'home'); Id = ''; At = $null; Top = @(); Fresh = @(); News = @(); Rubrics = @(); Highlights = @(); Sections = @(); HomeTitle = ''; Error = $null
                     Nav = (New-Object System.Collections.ArrayList)
-                    KidProbe = (New-BtProbe 'kids'); KidId = ''; KidWant = $null; Kids = @{} }
+                    KidProbe = (New-BtProbe 'kids'); KidId = ''; KidPid = ''; KidWant = $null; Kids = @{} }
     Browse     = $false          # onglet « Catégories » (arborescence) affiché à la place de l'accueil
     BrowseOpen = @{}             # nœuds dépliés (chemin -> $true)
-    Dash       = @{ Window = $null; WebView = $null }
+    Dash       = @{ Window = $null; WebView = $null; Want = $false }
     Keep       = @{ Task = $null; NextAt = $null }
     Dark       = (Test-BtSystemDark)  # thème Windows (« mode des applications ») : toute l'interface, relu par Step-BtTheme
     ThemeAt    = $null
@@ -188,9 +189,27 @@ function Start-BtAuth {
     $ico = New-BtImageSource (Get-BtAppIconPath 'png') 64
     if ($ico) { $w.Icon = $ico }
     Register-BtWindowIcon $w
+    $Ctx.AuthWindow = $w
+    New-BtMainWebView $Ctx
+    $w.Add_Closing({ param($s, $e) if (-not $script:Ctx.Quitting) { $e.Cancel = $true; Hide-BtAuthWindow } })
+    $w.Background = Get-BtBrush 'Panel'
+    Set-BtTitleBarTheme $w          # barre de titre Windows au thème (fenêtre de connexion)
+    $w.Show()
+    Start-BtSilentLogin $Ctx 'démarrage'
+}
+
+# (Re)crée le WebView principal dans la fenêtre de connexion. Un contrôle WebView2 dont le
+# processus navigateur s'est arrêté est inutilisable : il faut le remplacer, pas le recharger.
+function New-BtMainWebView {
+    param($Ctx)
+    $w = $Ctx.AuthWindow
+    $old = $Ctx.WebView
+    $w.Content = $null
+    if ($old) { try { $old.Dispose() } catch { } }
+    $Ctx.WebViewDead = $false
+    $Ctx.Keep.Task = $null
     $wv = New-BtWebView $Ctx
     $w.Content = $wv
-    $Ctx.AuthWindow = $w
     $Ctx.WebView = $wv
 
     $wv.add_CoreWebView2InitializationCompleted({ param($s, $e)
@@ -199,9 +218,17 @@ function Start-BtAuth {
         $cw = $s.CoreWebView2
         $cw.add_NewWindowRequested({ param($a, $b) $b.Handled = $true })
         Set-BtWebHardening $script:Ctx $cw          # pas de F12, d'autorisation, de téléchargement
-        # Processus navigateur tué (veille prolongée) : on recharge, le profil garde la session.
+        # Processus tué (veille prolongée, mise à jour d'Edge) : le profil garde la session. Page
+        # seule arrêtée -> on recharge ; navigateur entier arrêté -> contrôle recréé
+        # (Start-BtSilentLogin). Processus auxiliaires (GPU…) : WebView2 les relance lui-même.
         $cw.add_ProcessFailed({ param($a, $b)
-            Write-BtLog "[WV2] ProcessFailed ($($b.ProcessFailedKind)) -> rechargement."
+            $kind = [string]$b.ProcessFailedKind
+            if ($kind -notin @('BrowserProcessExited', 'RenderProcessExited', 'RenderProcessUnresponsive')) { Write-BtLog "[WV2] ProcessFailed ($kind) : sans effet."; return }
+            # Page seulement lente pendant une validation manuelle : ne jamais l'interrompre.
+            if ($kind -eq 'RenderProcessUnresponsive' -and $script:Ctx.LoginInteractive) { return }
+            Write-BtLog "[WV2] ProcessFailed ($kind) -> reconnexion."
+            if ($kind -eq 'BrowserProcessExited') { $script:Ctx.WebViewDead = $true }
+            $script:Ctx.LoginInteractive = $false      # la page de validation n'existe plus
             $script:Ctx.Ready = $false
             $script:Ctx.NetRetryAt = (Get-Date).AddSeconds(3) })
     })
@@ -265,11 +292,6 @@ function Start-BtAuth {
         $c.InfoAt = if ($c.LoginInteractive) { (Get-Date).AddMilliseconds(1500) } else { $null }
         $c.InfoRequested = $true
     })
-    $w.Add_Closing({ param($s, $e) if (-not $script:Ctx.Quitting) { $e.Cancel = $true; Hide-BtAuthWindow } })
-    $w.Background = Get-BtBrush 'Panel'
-    Set-BtTitleBarTheme $w          # barre de titre Windows au thème (fenêtre de connexion)
-    $w.Show()
-    Start-BtSilentLogin $Ctx 'démarrage'
 }
 
 # Tentative de connexion SILENCIEUSE : parcours SSO normal dans la fenêtre cachée.
@@ -283,7 +305,10 @@ function Start-BtSilentLogin {
     $Ctx.AuthPromptAt = $null
     Set-BtAuthState $Ctx 'init'
     Write-BtLog "[AUTH] Tentative de connexion silencieuse ($Why) -> $($Ctx.HomeUrl)"
-    try { $Ctx.WebView.Source = [uri]$Ctx.HomeUrl } catch { }
+    try {
+        if ($Ctx.WebViewDead) { Hide-BtAuthWindow; New-BtMainWebView $Ctx; Write-BtLog '[WV2] Navigateur intégré recréé.' }
+        Set-BtWebUrl $Ctx.WebView $Ctx.HomeUrl
+    } catch { Write-BtLog "[AUTH] Navigation impossible : $($_.Exception.Message)"; $Ctx.NetRetryAt = (Get-Date).AddSeconds(20) }
 }
 
 # Bascule en connexion MANUELLE : la fenêtre est montrée sur la page en cours (aucun
@@ -304,6 +329,7 @@ function Start-BtInteractiveLogin {
     if (-not $Ctx.WebView) { return }
     # Déjà en cours : on remontre simplement la fenêtre, SANS recharger la page de validation.
     if ($Ctx.LoginInteractive) { Show-BtAuthWindow -Force; return }
+    if ($Ctx.WebViewDead) { $Ctx.NetRetryAt = $null; Start-BtSilentLogin $Ctx 'demande de l''utilisateur'; return }
     $u = $null; try { $u = $Ctx.WebView.Source } catch { }
     $onLogin = $u -and $u.Scheme -ne 'about' -and ($u.Host -ne $Ctx.ConfHost -or $u.AbsolutePath -match '(?i)/(login|dologin|authenticate)\.action')
     Write-BtLog '[AUTH] Connexion interactive demandée par l''utilisateur.'
@@ -314,7 +340,7 @@ function Start-BtInteractiveLogin {
     Set-BtAuthState $Ctx 'init'
     # Pas de Show ici : la fenêtre n'apparaît que sur la page de l'IdP (NavigationCompleted),
     # jamais sur une page Confluence ; session encore valide -> connexion sans rien afficher.
-    try { $Ctx.WebView.Source = [uri]$Ctx.HomeUrl } catch { }
+    try { Set-BtWebUrl $Ctx.WebView $Ctx.HomeUrl } catch { Write-BtLog "[AUTH] Navigation impossible : $($_.Exception.Message)" }
 }
 
 # Reconnexion automatique (réseau revenu, session expirée, WebView relancé) : une
@@ -359,7 +385,7 @@ function Complete-BtInfo {
                 # via la page de connexion (déclenche le SSO), toujours silencieuse.
                 $Ctx.LoginNavDone = $true
                 Write-BtLog '[AUTH] Session anonyme : tentative via la page de connexion.'
-                try { $Ctx.WebView.Source = [uri]($Ctx.Config.BaseUrl.TrimEnd('/') + '/login.action?os_destination=' + [uri]::EscapeDataString($Ctx.Config.HomePath)) } catch { }
+                try { Set-BtWebUrl $Ctx.WebView ($Ctx.Config.BaseUrl.TrimEnd('/') + '/login.action?os_destination=' + [uri]::EscapeDataString($Ctx.Config.HomePath)) } catch { }
             } else {
                 Show-BtLoginPrompt $Ctx 'session anonyme'
             }
@@ -374,6 +400,10 @@ function Complete-BtInfo {
             Write-BtLog '[AUTH] Session toujours anonyme : la fenêtre de connexion reste ouverte (aucune relance automatique).'
             Show-BtAuthWindow
         }
+    } elseif ($R.state -eq 'LOST') {
+        # Page rechargée pendant la vérification : on revérifie (la fin de navigation le demande aussi).
+        $Ctx.InfoAt = (Get-Date).AddSeconds(1)
+        $Ctx.InfoRequested = $true
     } else {
         Write-BtLog "[AUTH] Vérification de session impossible ($($R.state) $($R.error)) : nouvel essai."
         $Ctx.NetRetryAt = (Get-Date).AddSeconds(20)
@@ -404,14 +434,15 @@ function Request-BtSearch {
     $s = $Ctx.Search
     if ($Kind -eq 'search') {
         if (-not $q) {
-            $s.ShownQuery = ''; $s.Pending = $null; $s.Error = $null
+            $s.ShownQuery = ''; $s.Pending = $null; $s.Error = $null; $s.MoreError = $null
             Render-BtResults $Ctx
             return
         }
         if (-not $Force -and $q.Length -lt [int]$Ctx.Config.MinQueryLength) { return }
         if (-not $Force -and $Start -eq 0 -and $q -eq $s.ShownQuery -and -not $s.Error) { return }
         $s.ShownQuery = $q
-        if ($Start -eq 0) { $s.Results = @(); $s.Error = $null; $s.Fresh = $true; $s.More = $false; $s.LastVia = ''; $s.ShowN = 25 }
+        $s.MoreError = $null
+        if ($Start -eq 0) { $s.Results = @(); $s.NextStart = 0; $s.Error = $null; $s.Fresh = $true; $s.More = $false; $s.LastVia = ''; $s.ShowN = 25 }
     } else { $s.RecentError = $null }
     $an = $null; $relax = $false; $tcql = ''
     if ($Kind -eq 'recent') { $cql = Get-BtCql $Ctx $null -Recent }
@@ -427,7 +458,8 @@ function Request-BtSearch {
         if ($Start -eq 0) { $tcql = @((Get-BtCql $Ctx $an -TitleOnly)); $s.TitleIds = @() }
     }
     $kw = if ($an -and $an.Keywords) { $an.Keywords } else { $q }
-    $s.Pending = @{ Id = [guid]::NewGuid().ToString('N'); Query = $q; Keywords = $kw; Start = $Start; Kind = $Kind; Cql = $cql; TitleCql = $tcql; Relaxed = $relax }
+    $job = @{ Id = [guid]::NewGuid().ToString('N'); Query = $q; Keywords = $kw; Start = $Start; Kind = $Kind; Cql = $cql; TitleCql = $tcql; Relaxed = $relax }
+    if ($Kind -eq 'recent') { $s.PendingRecent = $job } else { $s.Pending = $job }
     if (-not $Ctx.Ready -and -not $Ctx.Demo) { Set-BtStatus $Ctx 'busy' 'En attente de la connexion…' }
     Render-BtResults $Ctx
 }
@@ -436,9 +468,13 @@ function Step-BtSearch {
     param($Ctx)
     $s = $Ctx.Search
     if (-not $s.Active) {
-        if (-not $s.Pending) { return }
+        # La recherche de l'utilisateur passe avant les récents de l'accueil.
+        $job = if ($s.Pending) { $s.Pending } else { $s.PendingRecent }
+        if (-not $job) { return }
+        if ($job.NotBefore -and (Get-Date) -lt $job.NotBefore) { return }
         if (-not $Ctx.Demo -and -not ($Ctx.Ready -and $Ctx.WebView -and $Ctx.WebView.CoreWebView2)) { return }
-        $job = $s.Pending; $s.Pending = $null; $s.Active = $job
+        if ($job.Kind -eq 'recent') { $s.PendingRecent = $null } else { $s.Pending = $null }
+        $s.Active = $job
         Write-BtLog "[SEARCH] $($job.Kind) start=$($job.Start) CQL : $($job.Cql)"
         if ($Ctx.Demo) { Complete-BtSearch $Ctx $job (Get-BtDemoResult $job.Keywords $job.Start -Recent:($job.Kind -eq 'recent')); return }
         Start-BtProbe $Ctx $s.Probe (Get-BtSearchKickJS $Ctx $job.Id $job.Cql $job.Keywords $job.Start @($job.TitleCql)) 'window.__btSearch' ([int]$Ctx.Config.FetchTimeoutSec * 3 + 5) $job.Id
@@ -454,7 +490,7 @@ function Complete-BtSearch {
     $s = $Ctx.Search
     $s.Active = $null
     # Une recherche plus récente attend déjà : ce résultat est périmé.
-    if ($s.Pending -and $Job.Kind -eq 'search' -and $s.Pending.Kind -eq 'search') { return }
+    if ($s.Pending -and $Job.Kind -eq 'search') { return }
     switch ([string]$R.state) {
         'OK' {
             # Consignes uniquement : une pièce jointe remontée par le repli DOM est écartée.
@@ -475,12 +511,18 @@ function Complete-BtSearch {
                     $s.TitleIds = @($R.titleIds | Where-Object { $_ } | ForEach-Object { [string]$_ })
                     $pc = @($R.prioCounts | Where-Object { $null -ne $_ })
                     if ($pc.Count) { Write-BtLog ("[SEARCH] En tête : {0} fiche(s) avec toutes les notions dans le titre{1}." -f [int]$pc[0], $(if ($pc.Count -gt 1) { ", $([int]$pc[1]) dans le texte" } else { '' })) }
-                } elseif (@($s.TitleIds).Count) {
-                    $items = @($items | Where-Object { @($s.TitleIds) -notcontains [string]$_.id })
+                } else {
+                    # Page suivante : fiches déjà affichées (bloc « titre » surtout) retirées.
+                    $known = New-Object 'System.Collections.Generic.HashSet[string]'
+                    foreach ($x in @($s.Results)) { if ($x.id) { [void]$known.Add([string]$x.id) } }
+                    $items = @($items | Where-Object { -not $_.id -or -not $known.Contains([string]$_.id) })
                 }
                 $s.Results = if ($Job.Start -gt 0) { @($s.Results) + $items } else { $items }
                 $s.Total = [int]$R.total
-                $s.More = [bool]$R.more
+                # Position dans la LISTE PRINCIPALE (≠ nombre de fiches affichées, qui compte aussi
+                # le bloc « titre ») : sans elle, « Afficher plus » sautait des résultats.
+                $s.NextStart = [int]$R.next
+                $s.More = [bool]$R.more -and $s.NextStart -gt $Job.Start
                 $s.LastVia = [string]$R.via
                 $s.LastMs = [int]$R.ms
                 $s.Fresh = $false
@@ -488,19 +530,35 @@ function Complete-BtSearch {
             $errs = @($R.errors | Where-Object { $_ })
             if ($errs.Count) { Write-BtLog "[SEARCH] Replis : $($errs -join ' | ')" }
             Write-BtLog ("[SEARCH] OK via {0} : {1} élément(s) / {2} en {3} ms" -f $R.via, $items.Count, $R.total, $R.ms)
+            # Page suivante faite uniquement de fiches déjà affichées : on enchaîne sur la suivante.
+            if ($Job.Kind -eq 'search' -and $Job.Start -gt 0 -and -not $items.Count -and $s.More -and $s.ShownQuery -eq $Job.Query) {
+                Request-BtSearch $Ctx $Job.Query $s.NextStart 'search' -Force
+                return
+            }
             if ($Ctx.Demo) { Set-BtStatus $Ctx 'ok' 'Mode démonstration' } elseif ($Ctx.Ready) { Set-BtAuthState $Ctx 'ok' }
         }
         'AUTH' {
             Write-BtLog "[SEARCH] Session expirée ($($R.error)) : reconnexion, la recherche sera relancée."
-            if (-not $s.Pending) { $s.Pending = $Job }
+            if ($Job.Kind -eq 'recent') { if (-not $s.PendingRecent) { $s.PendingRecent = $Job } } elseif (-not $s.Pending) { $s.Pending = $Job }
             Invoke-BtReconnect $Ctx
+            return
+        }
+        { $_ -eq 'LOST' -and [int]$Job.Lost -lt 3 } {
+            # Page rechargée ou navigateur arrêté pendant la requête : relance (3 fois au plus).
+            Write-BtLog "[SEARCH] Requête interrompue ($($R.error)) : relance."
+            $Job.Lost = [int]$Job.Lost + 1
+            $Job.Id = [guid]::NewGuid().ToString('N')
+            $Job.NotBefore = (Get-Date).AddSeconds(1)
+            if ($Job.Kind -eq 'recent') { if (-not $s.PendingRecent) { $s.PendingRecent = $Job } } else { $s.Pending = $Job }
             return
         }
         default {
             $msg = if ($R.error) { [string]$R.error } else { 'erreur inconnue' }
             Write-BtLog "[SEARCH] Échec ($($R.state)) : $msg"
             $friendly = "Confluence n'a pas répondu correctement. Détail : $msg"
-            if ($Job.Kind -eq 'recent') { $s.RecentError = $friendly } else { $s.Error = $friendly; $s.Fresh = $false }
+            if ($Job.Kind -eq 'recent') { $s.RecentError = $friendly }
+            elseif ($Job.Start -gt 0) { $s.MoreError = $friendly }        # les résultats déjà affichés restent
+            else { $s.Error = $friendly; $s.Fresh = $false }
         }
     }
     Render-BtResults $Ctx

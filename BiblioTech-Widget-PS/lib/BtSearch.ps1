@@ -177,6 +177,7 @@ $script:BtSearchJs = @'
   });
   var chain = Promise.all([Promise.all(blocks), main]).then(function(a){
     var bl = a[0], m = a[1], seen = {}, items = [], ids = [], counts = [];
+    m.next = P.start + m.items.length;      // page suivante : position dans la liste principale, avant fusion
     bl.forEach(function(t, k){
       counts.push(t ? t.items.length : 0);
       if (t) t.items.forEach(function(it){ if (it.id && !seen[it.id]) { seen[it.id] = 1; if (k === 0) it.titleHit = true; items.push(it); ids.push(it.id); } });
@@ -290,5 +291,5 @@ function Get-BtDemoResult {
             labels = @('fiche-reflexe', 'niveau1')
         }
     }
-    return [pscustomobject]@{ state = 'OK'; via = 'démo'; ms = 120; items = @($items); total = 14; more = ($Start + 6) -lt 14 }
+    return [pscustomobject]@{ state = 'OK'; via = 'démo'; ms = 120; items = @($items); total = 14; more = ($Start + 6) -lt 14; next = $Start + 6 }
 }

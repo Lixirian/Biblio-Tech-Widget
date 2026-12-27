@@ -30,6 +30,10 @@ Journal : `%LOCALAPPDATA%\BiblioTech-Widget\app_debug.log` (tags `[AUTH]`, `[SEA
 `[MAJ]`, `[PUMP]`, `[ERREUR UI]`, `[LECTEUR]`, `[DOCK]`, `[ACCUEIL]`, `[CATEG]`, `[FOND]`,
 `[LENT]` = fenêtre bloquée > 250 ms). Validation syntaxique :
 `[System.Management.Automation.Language.Parser]::ParseFile(...)` (faite aussi par le build).
+Tests hors ligne : `powershell -ExecutionPolicy Bypass -File tests\Test-BiblioTech.ps1` (fonctions pures :
+versions, URL, navigation du lecteur, CQL, langage courant, état, signatures appli + lanceur, lancements
+par chemin absolu). Lancés par le build, BLOQUANTS. Toute nouvelle fonction pure ou règle de sécurité :
+y ajouter ses cas (nominal + attaque).
 
 ⚠️ Les `.ps1` doivent rester en **UTF-8 avec BOM** (sinon PS 5.1 lit les accents en ANSI).
 
@@ -72,12 +76,17 @@ latest.json             manifeste lu par les postes (écrit UNIQUEMENT par le bu
   les contrôles WPF ne se créent que sur le thread de la fenêtre (cartes par lots de 25).
 - **Kick → poll** : `ExecuteScriptAsync` ne résout pas les promesses ; le JS dépose son
   résultat dans `window.__btSearch` / `window.__btInfo`, sondé par `Step-BtProbe`
-  (filtré par `id` pour ignorer un résultat périmé).
+  (filtré par `id` pour ignorer un résultat périmé). Globale disparue (page rechargée, navigateur
+  arrêté) = état `LOST` : l'appelant relance.
+- **Navigation** : toujours `Set-BtWebUrl` (BtNet), jamais `.Source =` : WebView2 ignore une adresse
+  identique à celle affichée. `BrowserProcessExited` = contrôle à RECRÉER, pas à recharger.
 - **Auth** : `Start-BtAuth` crée la fenêtre de connexion HORS ÉCRAN (-5000) ; elle n'est
   présentée que sur une page IdP ou `login.action`. Session validée par la sonde
   `__btInfo` (`/rest/api/user/current`, `anonymous` = non connecté) ; re-vérifiée toutes
   les `SessionCheckMin`. Une recherche en `AUTH` est remise en file et relancée après
   reconnexion.
+- **Files de recherche** : `Pending` (recherche) et `PendingRecent` (récents) sont distincts ; la page
+  suivante part de `NextStart`, jamais du nombre de fiches affichées.
 - **Recherche** : `Request-BtSearch` (Kind `search` | `recent`) → `Step-BtSearch` →
   `Complete-BtSearch`. Cascade JS : `rest-search` → `rest-content` → `dom`.
   La saisie est analysée par `Resolve-BtQuery` ; 0 résultat en strict (≥ 2 notions) →
@@ -90,6 +99,10 @@ latest.json             manifeste lu par les postes (écrit UNIQUEMENT par le bu
   par un runspace (proxy système + identifiants Windows pour le proxy seulement).
   ⚠️ Comme pour SNOW : la logique de MAJ qui s'exécute est celle de la version
   **installée**, pas de la cible.
+
+- **Tableau de bord = périmètre TAM uniquement** (1.1.28) : toute nouvelle requête de `BtDashJs` passe par
+  `SCOPE` (pages) ou `inScope` (commentaires, classements) ; jamais de repli sur tout le site. Consultations
+  par personne : à la demande, jamais stockées, aucun nom dans le journal.
 
 ## Publication
 

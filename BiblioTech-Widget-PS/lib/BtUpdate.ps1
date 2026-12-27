@@ -91,7 +91,14 @@ function Test-BtAutoUpdate {
 function Invoke-BtUpdateCheck {
     param($Ctx, [switch]$Manual, [string]$Source = 'release')
     $u = $Ctx.Update
-    if ($u.Phase) { return }
+    if ($u.Phase) {
+        # Contrôle automatique déjà en cours : il répondra aussi à la demande de l'utilisateur.
+        if ($Manual) {
+            if ($u.Phase -eq 'check') { $u.Manual = $true; Show-BtFlash $Ctx 'Recherche de mise à jour…' }
+            else { Show-BtFlash $Ctx 'Téléchargement de la mise à jour déjà en cours…' }
+        }
+        return
+    }
     if (-not $Ctx.Config.GitHubRepo) { return }
     if (-not (Test-BtAutoUpdate $Ctx)) {
         if (-not $u.OffLogged) { $u.OffLogged = $true; Write-BtLog "[MAJ] Mises à jour automatiques désactivées (déploiement géré : $($Ctx.AppRoot)) : aucun contact avec GitHub." }
@@ -172,7 +179,9 @@ function Complete-BtUpdateCheck {
             }
         }
         $u.Available = $m
-        if ($u.Manual) { Invoke-BtPromptAndUpdate $Ctx -SkipCheck }
+        # Hors de la pompe : une fenêtre modale ouverte DEPUIS son minuteur la suspendrait (plus de
+        # recherche ni de reconnexion tant que l'utilisateur n'a pas répondu).
+        if ($u.Manual) { [void]$Ctx.Window.Dispatcher.BeginInvoke([Action] { Invoke-BtPromptAndUpdate $script:Ctx -SkipCheck }) }
     } else {
         $u.Available = $null
         if ($u.Manual) { Show-BtFlash $Ctx "Vous utilisez la dernière version (v$($Ctx.Config.Version))." }
@@ -251,7 +260,11 @@ function Invoke-BtPromptAndUpdate {
     param($Ctx, [switch]$SkipCheck)
     $m = $Ctx.Update.Available
     if (-not $m) { if (-not $SkipCheck) { Invoke-BtUpdateCheck $Ctx -Manual }; return }
-    if (-not (Show-BtUpdateDialog $Ctx $m)) { return }
+    if ($Ctx.Update.Phase -eq 'download') { Show-BtFlash $Ctx 'Téléchargement de la mise à jour déjà en cours…'; return }
+    if ($Ctx.Update.Prompting) { return }
+    $Ctx.Update.Prompting = $true
+    try { $ok = Show-BtUpdateDialog $Ctx $m } finally { $Ctx.Update.Prompting = $false }
+    if (-not $ok) { return }
     if (-not (Test-BtInstalledCopy $Ctx)) {
         Show-BtFlash $Ctx 'Copie de développement : mettez à jour via git (mise à jour auto réservée à la copie installée).'
         Write-BtLog "[MAJ] Refusée : $($Ctx.AppRoot) n'est pas la copie installée."
@@ -260,6 +273,8 @@ function Invoke-BtPromptAndUpdate {
     $dir = Join-Path $Ctx.DataDir 'update'
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $zip = Join-Path $dir ("BiblioTech-Widget_version{0}.zip" -f ($m.Version -replace '[^0-9.]', ''))
+    # Un contrôle périodique a pu démarrer pendant la lecture des notes : il est abandonné.
+    if ($Ctx.Update.Phase -eq 'check') { try { [void]$Ctx.Update.Job.PS.BeginStop($null, $null) } catch { } }
     $Ctx.Update.Target = @{ Manifest = $m; Zip = $zip }
     $Ctx.Update.Job = Start-BtWebJob $m.Url $zip
     $Ctx.Update.Phase = 'download'

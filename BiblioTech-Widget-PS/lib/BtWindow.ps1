@@ -517,9 +517,9 @@ function Invoke-BtAction {
             $n = [Math]::Max(25, [int]$s.ShowN)
             $s.ShowN = $n + 25
             if (@($s.Results).Count -gt $n) { Render-BtResults $Ctx }
-            else { Request-BtSearch $Ctx $s.ShownQuery (@($s.Results).Count) 'search' -Force }
+            else { Request-BtSearch $Ctx $s.ShownQuery ([int]$s.NextStart) 'search' -Force }
         }
-        'clearHistory' { $Ctx.State.History = @(); Save-BtState $Ctx.State; Render-BtResults $Ctx }
+        'clearHistory' { $Ctx.State.History = @(); Save-BtState $Ctx.State -Purge; Render-BtResults $Ctx }
     }
 }
 
@@ -603,7 +603,7 @@ function Render-BtResultsCore {
     $list = $ui.ResultsPanel
     $list.Children.Clear()
     $s = $Ctx.Search
-    $busy = [bool]($s.Pending -or $s.Active)
+    $busy = [bool]($s.Pending -or $s.PendingRecent -or $s.Active)
     $ui.BusyBar.Visibility = if ($busy) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
     Update-BtFooter $Ctx
 
@@ -641,7 +641,9 @@ function Render-BtResultsCore {
         # déjà reçus, puis interroge Confluence.
         $n = [Math]::Max(25, [int]$s.ShowN)
         foreach ($it in ($res | Select-Object -First $n)) { [void]$list.Children.Add((New-BtResultCard $Ctx $it)) }
-        if ($s.More -or $res.Count -gt $n) {
+        if ($s.MoreError) {
+            [void]$list.Children.Add((New-BtMessageCard $Ctx ([string][char]0xE783) 'La suite n''a pas pu être chargée' $s.MoreError 'Réessayer' 'more' 'Error'))
+        } elseif ($s.More -or $res.Count -gt $n) {
             $b = New-Object System.Windows.Controls.Button
             $b.Style = $Ctx.Window.Resources['PrimaryBtn']
             $b.Content = if ($busy) { 'Chargement…' } else { 'Afficher plus de résultats' }

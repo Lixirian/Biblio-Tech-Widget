@@ -242,18 +242,22 @@ function Step-BtHome {
                 $errs = @($r.errors | Where-Object { $_ })
                 if ($errs.Count) { Write-BtLog "[ACCUEIL] Parties indisponibles : $($errs -join ' | ')" }
                 Write-BtLog ("[ACCUEIL] {0} rubrique(s), {1} news, {2} nouvelle(s) consigne(s), {3} très commentée(s) en {4} ms" -f @($h.Rubrics).Count, @($h.News).Count, @($h.Fresh).Count, @($h.Top).Count, $r.ms)
+            } elseif ($r.state -eq 'LOST') {
+                $h.At = (Get-Date).AddMinutes(-15).AddSeconds(5)   # page rechargée : nouvel essai dans 5 s
             } else {
                 $h.Error = [string]$r.error
                 $h.At = (Get-Date).AddMinutes(-13)              # nouvel essai dans ~2 min
                 Write-BtLog "[ACCUEIL] Échec de l'aperçu ($($r.state) $($r.error))."
             }
             if (-not $Ctx.Search.ShownQuery -and -not $Ctx.Browse) { Render-BtResults $Ctx }
+            if ($Ctx.Dash.Want) { $Ctx.Dash.Want = $false; Show-BtDashboard $Ctx }     # demandé pendant la lecture
         }
     }
     # 2) Sous-pages de la rubrique ouverte.
     if ($h.KidProbe.Phase -eq '') {
         if ($h.KidWant -and $live) {
             $w = $h.KidWant; $h.KidWant = $null
+            $h.KidPid = [string]$w.Id
             $h.KidId = [guid]::NewGuid().ToString('N')
             $p = @{ id = $h.KidId; base = $Ctx.Config.BaseUrl.TrimEnd('/'); pid = [string]$w.Id; title = [string]$w.Title } | ConvertTo-Json -Compress
             Start-BtProbe $Ctx $h.KidProbe ($script:BtKidsJs.Replace('__P__', $p)) 'window.__btKids' 45 $h.KidId
@@ -262,7 +266,7 @@ function Step-BtHome {
     }
     $k = Step-BtProbe $Ctx $h.KidProbe
     if (-not $k) { return }
-    $pid_ = [string]$k.pid
+    $pid_ = $h.KidPid                 # (un délai dépassé ne rapporte pas d'identifiant de page)
     if ($k.state -eq 'OK') {
         $h.Kids[$pid_] = @{ Items = @($k.items | Where-Object { $_ }); Error = $null; At = Get-Date }
         Write-BtLog ("[ACCUEIL] Rubrique {0} : {1} sous-page(s) en {2} ms" -f $pid_, @($k.items).Count, $k.ms)
@@ -837,7 +841,7 @@ function Render-BtHomeView {
                 return
             }
             $items = @($s.Recent)
-            if (-not $items.Count -and ($s.Pending -or $s.Active)) { for ($i = 0; $i -lt 3; $i++) { [void]$List.Children.Add((New-BtSkeletonCard)) }; return }
+            if (-not $items.Count -and ($s.PendingRecent -or $s.Active)) { for ($i = 0; $i -lt 3; $i++) { [void]$List.Children.Add((New-BtSkeletonCard)) }; return }
         }
         'rubric' {
             $c = $h.Kids[[string]$View.Id]

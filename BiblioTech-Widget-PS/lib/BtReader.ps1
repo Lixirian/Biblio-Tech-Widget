@@ -89,7 +89,11 @@ function New-BtReaderWindow {
 
     $r.Ui.BackBtn.Add_Click({ try { if ($script:Ctx.Reader.WebView.CanGoBack) { $script:Ctx.Reader.WebView.GoBack() } } catch { } })
     $r.Ui.FwdBtn.Add_Click({ try { if ($script:Ctx.Reader.WebView.CanGoForward) { $script:Ctx.Reader.WebView.GoForward() } } catch { } })
-    $r.Ui.ReloadBtn.Add_Click({ try { $script:Ctx.Reader.WebView.Reload() } catch { } })
+    $r.Ui.ReloadBtn.Add_Click({
+        $rd = $script:Ctx.Reader
+        # Navigateur intégré arrêté : le contrôle est inutilisable, la page est rouverte dans un nouveau.
+        try { if ($rd.WebView.CoreWebView2) { $rd.WebView.Reload() } elseif ($rd.Item) { Open-BtReader $script:Ctx $rd.Item -Url $rd.Url } } catch { }
+    })
     $r.Ui.ReadBtn.Add_Click({
         $script:Ctx.State.ReaderMode = -not $script:Ctx.State.ReaderMode
         Save-BtState $script:Ctx.State

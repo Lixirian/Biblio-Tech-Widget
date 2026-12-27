@@ -20,9 +20,13 @@ function New-BtState {
         History    = @()
         Pins       = @()
     }
-    if (Test-Path -LiteralPath $Path) {
+    # Fichier illisible (disque plein, arrêt brutal) : on relit la copie de secours, pour ne pas
+    # perdre les épinglés et l'historique.
+    foreach ($f in @($Path, "$Path.bak")) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
         try {
-            $j = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+            $j = Get-Content -LiteralPath $f -Raw -Encoding UTF8 | ConvertFrom-Json
+            if (-not $j) { throw 'fichier vide' }
             foreach ($k in @('Version', 'Bounds', 'Scope', 'Type', 'Sort', 'CategScanVersion', 'IdpHost')) {
                 if ($j.PSObject.Properties.Name -contains $k -and $j.$k) { $st[$k] = [string]$j.$k }
             }
@@ -34,22 +38,28 @@ function New-BtState {
                     @{ id = [string]$_.id; title = [string]$_.title; url = [string]$_.url; space = [string]$_.space; type = [string]$_.type }
                 } | Where-Object { $_.url })
             }
-        } catch { Write-BtLog "[STATE] state.json illisible, état par défaut ($($_.Exception.Message))" }
+            break
+        } catch { Write-BtLog "[STATE] $(Split-Path -Leaf $f) illisible ($($_.Exception.Message))" }
     }
     return $st
 }
 
 # Écriture atomique (fichier temporaire puis remplacement) : un arrêt brutal ne
-# laisse jamais un state.json tronqué.
+# laisse jamais un state.json tronqué. La version précédente devient state.json.bak.
+# -Purge : supprime aussi cette copie (historique effacé par l'utilisateur : aucune trace).
 function Save-BtState {
-    param($State)
+    param($State, [switch]$Purge)
     try {
         $o = [ordered]@{}
         foreach ($k in @('Version', 'Bounds', 'Maximized', 'Scope', 'Type', 'Sort', 'ReaderMode', 'CategScanVersion', 'IdpHost', 'History', 'Pins')) { $o[$k] = $State[$k] }
         $json = $o | ConvertTo-Json -Depth 5
         $tmp = $State.Path + '.tmp'
         [System.IO.File]::WriteAllText($tmp, $json, (New-Object System.Text.UTF8Encoding $false))
-        Move-Item -LiteralPath $tmp -Destination $State.Path -Force
+        if (Test-Path -LiteralPath $State.Path) {
+            try { [System.IO.File]::Replace($tmp, $State.Path, $State.Path + '.bak') } catch { }     # verrou passager : repli ci-dessous
+        }
+        if (Test-Path -LiteralPath $tmp) { Move-Item -LiteralPath $tmp -Destination $State.Path -Force }
+        if ($Purge -and (Test-Path -LiteralPath ($State.Path + '.bak'))) { Remove-Item -LiteralPath ($State.Path + '.bak') -Force }
     } catch { Write-BtLog "[STATE] Sauvegarde KO : $($_.Exception.Message)" }
 }
 
