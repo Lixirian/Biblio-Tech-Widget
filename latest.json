@@ -1,12 +1,13 @@
 {
-    "version":  "1.1.30",
-    "zip":  "BiblioTech-Widget_version1.1.30.zip",
-    "url":  "https://github.com/Lixirian/Biblio-Tech-Widget/releases/download/v1.1.30/BiblioTech-Widget_version1.1.30.zip",
-    "sha256":  "49B989E8DC26CB5698F647E07033CAFBBAE574E294C2565271642516347A24A7",
-    "sig":  "TPVtg13n2H9empsRv0iL/G5rE099ccFTMjMaoiRzwNyOTd3RODCjPQKExm9bAQ9yccZokL60lqTDLZp3+q1eW5T6rjQZvy+uf80rB0U2YGg8PILToWzjFsm7/zweOXiqtz97wHKVIQANEKvcO7xeiN4jaoKdWYExnNaiCuOaAynEDVmdEmUDUfej+ijyQJtZSCZdwclDrIBbdZq4DGHrYWkx57eXK/ZCXwx83VTSUGgasuHNqwlWkyJ+QK5rA4g46CRIeI07X3zUrz7jF9pYO1ECX0GuV1iwA2gpmTw64xL59WHMO+aa0KZX+GCBPMQ+Pz0j8sedBzVBsAM6Pm14w4U3NTiOwgHWlBRHQnNS3932e15u8PSduUTTyGUEdLuj4kkJKQkSYYec3jtD8ru7il352tX3McPmUfHlNfWvqbvx6Dr30+zGrh21oD1WLpCvwyt6y0ZkgGPNev6u9ivVcBoN8FFGf1/E8dk/CAwRkti0SBq4dhpXyUlWTZlif9mO",
+    "version":  "1.1.31",
+    "zip":  "BiblioTech-Widget_version1.1.31.zip",
+    "url":  "https://github.com/Lixirian/Biblio-Tech-Widget/releases/download/v1.1.31/BiblioTech-Widget_version1.1.31.zip",
+    "sha256":  "FADCB5F276587F826FA338DEE7FA3709D2E2EA8A5B39676A0A9B6D957E626695",
+    "sig":  "BQ7A3YMapohbNn7Jd6vDU5iU/60TazmhVMUPmq0/1dIoo+gfaOJJeRz/LpIhP9pMN+UhO5YMjWtYdVUMsto5H14DZCN7jAp6nb6ICcL6CJkxtfGFkz/BFfEpjRYPtrnllgEVdDky8FFvo9qZH/oiUCATAX0Gc2MAdTPxbCHDKY33l1IGjtKla0Jff0c7SNTAO+/Eiwq1fz/3vxtb4B+B6QKm6NcC5U9qIjFXbXok50r+5LgbkLOPAVKj85vhU/4jYEQR7MfjIhhE/RCIv+YtFG6ZAHHI/N9QPkTwBemY09WTzD+DdATgNWzWTLCgklYoKz0xOkp885f1m5Iv/bPIjyEhPR5EST665OLiVdn+DWf12zyfcUZKy3SpClSdEkb0ti/Wa+TSIeDSsvX8LQ2l1XXqvmfSC+JOwYysAKawjSO5fiUXU7X7925FOC4kEVMQwNYh+78oQ9yHnCPJxvjxBCS3Vvxujh0aNl/dyyAJyvmGrKnyYWgRSZMXw0RslwDC",
     "date":  "2026-12-29",
     "notes":  [
-                  "Consultations par personne : l\u0027encart pouvait afficher « 0 personne » alors que les fiches avaient été consultées. La lecture des statistiques Confluence est plus souple, et les identifiants techniques sont remplacés par les noms.",
-                  "Consultations par personne : si Confluence ne transmet aucun nom, ou répond dans un format inattendu, l\u0027encart l\u0027explique au lieu d\u0027afficher zéro."
+                  "Commentaires sans réponse : les offreurs et les référents techniques sont pris en compte. Leurs commentaires ne sont plus comptés comme des questions, et une question est considérée comme traitée dès que l\u0027un d\u0027eux a commenté la fiche ensuite, même hors du fil de réponse.",
+                  "Fiches à revoir : une fiche dont le dernier commentaire vient d\u0027un offreur ou d\u0027un référent technique n\u0027y figure plus.",
+                  "L\u0027encart indique qui a été reconnu et combien de commentaires ont été écartés. Les offreurs et référents sont reconnus par leur groupe Confluence, ou comme auteurs de la fiche."
               ]
 }
