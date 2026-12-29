@@ -535,15 +535,47 @@ $script:BtDashJs = @'
     return get('/rest/confanalytics/1.0/content/viewsByUser?contentId=' + id + '&contentType=page&type=total&timezone=' + encodeURIComponent('GMT+00:00')
       + '&fromDate=' + encodeURIComponent(D(from).toISOString()) + '&toDate=' + encodeURIComponent(addDays(D(to), 1).toISOString()));
   }
-  // Lignes { personne, vues } d'une réponse dont la forme exacte reste à confirmer sur le terrain.
+  // Réponse dont la forme exacte n'est documentée nulle part : on cherche, où qu'elles soient, des
+  // lignes portant un nombre de vues, puis la personne (nom affiché, à défaut identifiant technique).
+  // Rend { state: 'rows' | 'empty' (aucune ligne) | 'odd' (format non reconnu), rows: [{ u: nom, key: identifiant, n }] }.
+  var N_KEYS = ['views', 'viewCount', 'viewsCount', 'totalViews', 'numberOfViews', 'total', 'count', 'value'];
+  var U_KEYS = ['displayName', 'fullName', 'userFullName', 'userDisplayName', 'name', 'username', 'userName', 'user'];
+  function isObj(x){ return !!x && typeof x === 'object' && !Array.isArray(x); }
+  function numOf(o){
+    for (var i = 0; i < N_KEYS.length; i++) { var v = o[N_KEYS[i]]; if ((typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v))) && isFinite(+v)) return +v; }
+    return null;
+  }
+  function whoOf(o, sub){
+    var r = { u: '', key: '' };
+    U_KEYS.some(function(k){ var v = o[k]; if (typeof v !== 'string' || !v) return false; if (/^[0-9a-f]{32}$/i.test(v)) { r.key = r.key || v; return false; } r.u = v; return true; });
+    var kv = o.userKey || (sub && (o.key || o.id)); if (typeof kv === 'string' && kv) r.key = kv;
+    if (!r.u) Object.keys(o).some(function(k){ if (sub || !isObj(o[k]) || !/user|person|viewer|author|profile/i.test(k)) return false; var x = whoOf(o[k], true); r.u = x.u; r.key = r.key || x.key; return !!(x.u || x.key); });
+    return r;
+  }
   function pickPeople(j){
-    var arr = Array.isArray(j) ? j : null;
-    if (!arr && j) Object.keys(j).some(function(k){ if (Array.isArray(j[k])) { arr = j[k]; return true; } });
-    return (arr || []).map(function(o){
-      var u = (o && typeof o.user === 'object' && o.user) || o || {};
-      var n = [o.views, o.viewCount, o.total, o.count, o.value].filter(function(x){ return typeof x === 'number'; })[0];
-      return { u: txt(u.displayName || u.fullName || u.userFullName || u.name || u.username || u.userName || (typeof o.user === 'string' ? o.user : '') || u.userKey), n: n || 0 };
-    }).filter(function(x){ return x.u && x.n > 0; });
+    var q = [{ v: j, d: 0 }], none = false, some = false;       // tableau vide vu / contenu non reconnu vu
+    while (q.length) {
+      var c = q.shift(), v = c.v;
+      if (Array.isArray(v)) {
+        var objs = v.filter(isObj);
+        if (objs.some(function(o){ return numOf(o) !== null; }))
+          return { state: 'rows', rows: objs.map(function(o){ var w = whoOf(o, false); return { u: w.u, key: w.key, n: numOf(o) || 0 }; }).filter(function(x){ return x.n > 0; }) };
+        if (v.length) some = true; else none = true;
+      }
+      if (c.d < 4) (Array.isArray(v) ? v.slice(0, 3) : Object.keys(v || {}).map(function(k){ return v[k]; })).forEach(function(x){ if (x && typeof x === 'object') q.push({ v: x, d: c.d + 1 }); });
+    }
+    var nested = isObj(j) && Object.keys(j).some(function(k){ return isObj(j[k]) && Object.keys(j[k]).length; });
+    return { state: some || (nested && !none) ? 'odd' : 'empty', rows: [] };
+  }
+  // Forme d'une réponse pour le journal : noms de champs et types, JAMAIS de valeur. Un nom de champ
+  // hors vocabulaire technique est masqué (une réponse indexée par personne y mettrait des noms).
+  function shapeOf(v, d){
+    if (Array.isArray(v)) return '[' + v.length + (v.length ? ' x ' + shapeOf(v[0], d + 1) : '') + ']';
+    if (!isObj(v)) return v === null ? 'null' : typeof v;
+    if (d > 4) return '{…}';
+    return '{' + Object.keys(v).slice(0, 12).map(function(k){
+      return (/^(?:views?|users?|by|name|full|display|key|id|count|total|value|number|of|date|last|first|viewed|at|version|content|page|type|title|results?|items?|data|rows?|start|limit|size|links?|url|avatar|picture|profile|person|viewer|email|unique|period|error|message|status|space|author|anonymous|deleted|active|is|has|next|more|details?|hits?|contributors?|readers?|visitors?|account|login|mail|hidden|enabled|external|known)+$/i.test(k) ? k : '<champ masqué>') + ':' + shapeOf(v[k], d + 1);
+    }).join(',') + '}';
   }
   function probePeople(S, from, to, alive){
     var cql = 'type = page' + SPACE + SCOPE;
@@ -551,9 +583,7 @@ $script:BtDashJs = @'
       var p0 = (r[0].results || [])[0], total = r[1];
       if (!alive() || !p0) return;
       return viewsOf(txt(p0.id), from, to).then(function(j){
-        // Journal : noms des champs seulement, jamais de nom de personne ni de valeur.
-        var a0 = Array.isArray(j) ? j[0] : null; if (!a0 && j) Object.keys(j).some(function(k){ if (Array.isArray(j[k])) { a0 = j[k][0]; return true; } });
-        log('[DASH] consultations par personne -> OK ; ' + (a0 && typeof a0 === 'object' ? 'champs=' + Object.keys(a0).slice(0, 12).join(',') : 'aucune ligne lisible (' + Object.keys(j || {}).length + ' clé(s))'));
+        log('[DASH] consultations par personne -> OK ; forme=' + shapeOf(j, 0).slice(0, 350));
         if (!alive()) return;
         var idle = (total === null ? 'Fiches du périmètre à interroger' : total > P.viewMax ? P.viewMax + ' fiches à interroger sur les ' + total + ' du périmètre (les plus consultées, commentées et récemment modifiées)' : total + ' fiche(s) du périmètre à interroger') + '.';
         function ready(note){ $('pnote').textContent = note; $('pgo').hidden = false; $('pgo').disabled = false; $('vgo').hidden = !S.viewsPartial; $('vgo').disabled = false; }
@@ -582,31 +612,67 @@ $script:BtDashJs = @'
       return out;
     });
   }
+  var ANON = '?';
+  // Identifiants techniques -> noms affichés (API Confluence documentée), 3 requêtes à la fois.
+  function names(who, alive){
+    var l = Object.keys(who).filter(function(k){ return !who[k].k && who[k].key; }).slice(0, 500), i = 0;
+    function one(){
+      if (i >= l.length || !alive()) return Promise.resolve();
+      var w = who[l[i++]];
+      return get('/rest/api/user?key=' + encodeURIComponent(w.key)).then(function(u){ w.k = txt(u.displayName || u.username); }, function(){}).then(one);
+    }
+    return Promise.all([one(), one(), one()]);
+  }
+  // Rien de nominatif : une seule requête sur les vues par date, pour savoir (journal) si Confluence
+  // compte bien des vues sur cette fiche.
+  function diagViews(p, from, to){
+    return get('/rest/confanalytics/1.0/content/viewsByDate?contentId=' + p.id + '&contentType=page&type=total&period=week&timezone=' + encodeURIComponent('GMT+00:00')
+      + '&fromDate=' + encodeURIComponent(D(from).toISOString()) + '&toDate=' + encodeURIComponent(addDays(D(to), 1).toISOString()))
+      .then(function(j){ log('[DASH] vues par date (contrôle) -> OK ; ' + (pickPeople(j).rows.length ? 'des vues existent' : 'aucune vue lisible') + ' ; forme=' + shapeOf(j, 0).slice(0, 350)); },
+            function(e){ log('[DASH] vues par date (contrôle) -> ' + e.message); });
+  }
   function loadPeople(S, pages, total, from, to, alive){
-    var who = {}, byPage = [], i = 0, done = 0, ko = 0;
+    var who = {}, byPage = [], i = 0, done = 0, ko = 0, odd = 0, empty = 0, read = 0, stop = false;
     function worker(){
-      if (i >= pages.length || !alive()) return Promise.resolve();
+      if (i >= pages.length || stop || !alive()) return Promise.resolve();
       var p = pages[i++];
       return viewsOf(p.id, from, to).then(function(j){
-        var l = pickPeople(j), n = 0;
-        l.forEach(function(x){ n += x.n; var w = who[x.u] || (who[x.u] = { k: x.u, n: 0, p: 0 }); w.n += x.n; w.p++; });
-        if (n) byPage.push({ id: p.id, k: p.k, n: n, u: l.length, url: p.url });
+        var r = pickPeople(j), l = r.rows, n = 0, here = {};
+        if (r.state !== 'empty' && !read && !odd) log('[DASH] consultations par personne : 1re réponse non vide ' + (r.state === 'odd' ? 'NON RECONNUE' : 'lue') + ', forme=' + shapeOf(j, 0).slice(0, 350));
+        if (r.state === 'empty') empty++; else if (r.state === 'odd') odd++; else read++;
+        l.forEach(function(x){
+          var id = x.key || x.u || ANON; n += x.n;
+          var w = who[id] || (who[id] = { k: x.u, key: x.key, n: 0, p: 0 });
+          w.k = w.k || x.u; w.n += x.n; if (!here[id]) { here[id] = 1; w.p++; }
+        });
+        if (n) byPage.push({ id: p.id, k: p.k, n: n, u: Object.keys(here).length, url: p.url });
+        if (odd >= 20 && !read) stop = true;      // format inconnu : inutile d'interroger toutes les fiches
       }, function(){ ko++; }).then(function(){
         done++; if (alive()) $('pnote').textContent = 'Lecture des consultations… ' + done + ' / ' + pages.length;
         return worker();
       });
     }
     // Trois requêtes à la fois au plus : ne pas charger le serveur Confluence.
-    return Promise.all([worker(), worker(), worker()]).then(function(){
+    return Promise.all([worker(), worker(), worker()]).then(function(){ return names(who, alive); }).then(function(){
       if (!alive()) return;
-      var list = Object.keys(who).map(function(k){ return who[k]; }).sort(function(a, b){ return b.n - a.n; });
+      var anon = who[ANON]; if (anon) anon.k = 'Personnes non identifiées par Confluence';
+      var list = Object.keys(who).map(function(k){ var w = who[k]; return { k: w.k || w.key, n: w.n, p: w.p }; }).sort(function(a, b){ return b.n - a.n; });
       byPage.sort(function(a, b){ return b.n - a.n; });
-      log('[DASH] consultations par personne : ' + list.length + ' personne(s), ' + pages.length + ' fiche(s) lue(s), ' + ko + ' échec(s)');
+      log('[DASH] consultations par personne : ' + list.length + ' personne(s), ' + pages.length + ' fiche(s), ' + read + ' lue(s), ' + empty + ' vide(s), ' + odd + ' non reconnue(s), ' + ko + ' échec(s)');
       $('pgo').hidden = true; $('vgo').hidden = true;
       var lim = (total > pages.length ? ' (sur ' + total + ')' : '') + ', du ' + fr(from) + ' au ' + fr(to) + (ko ? ' — ' + ko + ' fiche(s) non lue(s) : chiffres partiels' : '') + '.';
-      $('pnote').textContent = list.length + ' personne(s) sur ' + pages.length + ' fiche(s) du périmètre' + lim;
+      if (!list.length) {
+        // Jamais « 0 personne » présenté comme un résultat : on dit pourquoi rien n'a pu être lu.
+        $('pnote').textContent = odd ? 'Confluence répond, mais dans un format que Biblio-Tech ne reconnaît pas encore : consultations non affichées. Transmettez les lignes [DASH] du journal pour l\'adapter.'
+          : ko >= pages.length ? 'Aucune des ' + pages.length + ' fiches n\'a pu être lue : consultations non affichées.'
+          : 'Confluence n\'a transmis aucune consultation nominative pour ' + (pages.length - ko) + ' fiche(s)' + lim + ' Cela ne veut pas dire qu\'elles n\'ont pas été consultées : droits insuffisants sur les statistiques ou noms masqués par Confluence, le plus souvent.';
+        $('people').innerHTML = '';
+        return ko >= pages.length ? null : diagViews(pages[0], from, to);
+      }
+      var np = list.length - (anon ? 1 : 0);
+      $('pnote').textContent = (np ? np + ' personne(s)' + (anon ? ' et des vues sans nom' : '') : 'Vues sans nom (masqué par Confluence)') + ' sur ' + pages.length + ' fiche(s) du périmètre' + lim;
       $('people').innerHTML = list.length ? '<table><tr><th>Personne</th><th>Vues</th><th>Fiches différentes consultées</th></tr>' + list.slice(0, 500).map(function(w){
-          return '<tr><td>' + esc(w.k) + '</td><td>' + w.n + '</td><td>' + w.p + '</td></tr>'; }).join('') + '</table>' : '<p class="note">Aucune consultation sur la période.</p>';
+          return '<tr><td>' + esc(w.k) + '</td><td>' + w.n + '</td><td>' + w.p + '</td></tr>'; }).join('') + '</table>' : '';
       if (last && last.done) last.people = list.slice(0, 2000);
       // Remplace le classement du site, sauf si celui-ci était déjà exact ou si rien n'a pu être lu.
       if (S.viewsPartial && byPage.length) showViews(S, byPage, 'Vues comptées sur ' + pages.length + ' fiche(s) du périmètre' + lim, total > pages.length || ko ? ' - comptage partiel' : '');

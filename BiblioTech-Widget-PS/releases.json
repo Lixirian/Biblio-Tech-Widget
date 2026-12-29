@@ -1,4 +1,8 @@
 {
+    "1.1.30":  [
+                   "Consultations par personne : l'encart pouvait afficher « 0 personne » alors que les fiches avaient été consultées. La lecture des statistiques Confluence est plus souple, et les identifiants techniques sont remplacés par les noms.",
+                   "Consultations par personne : si Confluence ne transmet aucun nom, ou répond dans un format inattendu, l'encart l'explique au lieu d'afficher zéro."
+               ],
     "1.1.29":  [
                    "Tableau de bord : le périmètre comprend désormais, en plus de la rubrique « TAM / Gestionnaire en Production », le « Pôle Postes Métier » et le « Pôle Bureautique - Demandes », avec toutes leurs sous-pages. Tous les encarts et les exports sont concernés.",
                    "Consignes phares : l'encart n'affiche plus les pages les plus commentées à la place des plus consultées. Si la liste est partielle, il le dit, et un bouton « Compter les vues de toutes les fiches » la complète (selon vos droits sur les statistiques Confluence).",

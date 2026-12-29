@@ -1,5 +1,17 @@
 # Historique des versions
 
+## 1.1.30 — 2026-12-29
+
+- **Consultations par personne : « 0 personne sur 992 fiches »** (constat terrain en 1.1.29). `pickPeople` ne lisait que
+  le premier tableau de la réponse et quelques noms de champs ; toute autre forme était rejetée en silence. Il cherche
+  désormais les lignes portant un nombre de vues où qu'elles soient, et l'identifiant technique (`userKey`) est
+  traduit en nom par `/rest/api/user?key=` (`names`, 3 requêtes à la fois).
+- Trois issues distinctes : lue, vide, non reconnue (arrêt après 20). Plus jamais de zéro présenté comme un résultat.
+- Journal : FORME de la réponse (`shapeOf` : champs et types, jamais de valeur ; champ hors vocabulaire masqué), et si
+  aucun nom n'est transmis, contrôle de `content/viewsByDate` sur une fiche.
+- Cause exacte à confirmer avec le journal du PC pro : le format réel n'est documenté nulle part. Page injectée validée
+  dans Edge face à un faux Confluence (9 scénarios).
+
 ## 1.1.29 — 2026-12-29
 
 - **Périmètre du tableau de bord élargi** (demande de l'utilisateur) : aux pages de la section « TAM /
