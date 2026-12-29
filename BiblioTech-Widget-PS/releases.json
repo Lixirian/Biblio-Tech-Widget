@@ -1,4 +1,9 @@
 {
+    "1.1.31":  [
+                   "Commentaires sans réponse : les offreurs et les référents techniques sont pris en compte. Leurs commentaires ne sont plus comptés comme des questions, et une question est considérée comme traitée dès que l'un d'eux a commenté la fiche ensuite, même hors du fil de réponse.",
+                   "Fiches à revoir : une fiche dont le dernier commentaire vient d'un offreur ou d'un référent technique n'y figure plus.",
+                   "L'encart indique qui a été reconnu et combien de commentaires ont été écartés. Les offreurs et référents sont reconnus par leur groupe Confluence, ou comme auteurs de la fiche."
+               ],
     "1.1.30":  [
                    "Consultations par personne : l'encart pouvait afficher « 0 personne » alors que les fiches avaient été consultées. La lecture des statistiques Confluence est plus souple, et les identifiants techniques sont remplacés par les noms.",
                    "Consultations par personne : si Confluence ne transmet aucun nom, ou répond dans un format inattendu, l'encart l'explique au lieu d'afficher zéro."

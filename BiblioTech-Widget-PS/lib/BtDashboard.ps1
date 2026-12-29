@@ -119,10 +119,53 @@ $script:BtDashJs = @'
     var ids = {}; comments.forEach(function(c){ var i = txt(c.container && c.container.id); if (/^\d+$/.test(i) && !meta[i]) ids[i] = 1; });
     var l = Object.keys(ids), p = Promise.resolve();
     for (var i = 0; i < l.length; i += 40) (function(ch){
-      p = p.then(function(){ return searchAll('type = page AND id in (' + ch.join(',') + ')' + SCOPE, 'ancestors,version', 60); })
-           .then(function(res){ res.forEach(function(c){ meta[txt(c.id)] = { rub: rubOf(c), lu: txt(c.version && c.version.when) }; }); });
+      p = p.then(function(){ return searchAll('type = page AND id in (' + ch.join(',') + ')' + SCOPE, 'ancestors,version,history', 60); })
+           .then(function(res){ res.forEach(function(c){ meta[txt(c.id)] = { rub: rubOf(c), lu: txt(c.version && c.version.when), own: [userId(c.history && c.history.createdBy), userId(c.version && c.version.by)].filter(Boolean) }; }); });
     })(l.slice(i, i + 40));
     return p.then(function(){ return comments.filter(function(c){ return !!meta[txt(c.container && c.container.id)]; }); });
+  }
+
+  // ---------- offreurs et référents techniques ----------
+  // Ce sont eux qui répondent : leur commentaire n'est pas une question, et il traite celles posées
+  // AVANT lui sur la même fiche. Reconnus par leurs groupes Confluence (nom contenant un mot de
+  // P.experts), ou comme auteur / dernier rédacteur de la fiche commentée. Rien n'est stocké.
+  var XP = {}, xpAsked = {}, xpGroups = {}, xpKo = '';
+  function userId(u){ return u ? txt(u.userKey || u.username || u.displayName) : ''; }
+  function plain(s){ s = txt(s); try { s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); } catch(e){} return s.toLowerCase(); }
+  function findExperts(comments, alive){
+    var words = (P.experts || []).map(plain).filter(Boolean), todo = [], seen = {}, i = 0, ok = 0, bad = 0;
+    comments.forEach(function(c){
+      var u = (c.history || {}).createdBy, id = userId(u);
+      if (id && (u.userKey || u.username) && !seen[id] && !xpAsked[id]) { seen[id] = 1; todo.push({ id: id, q: u.userKey ? 'key=' + encodeURIComponent(u.userKey) : 'username=' + encodeURIComponent(u.username), n: txt(u.displayName || u.username) }); }
+    });
+    if (!words.length) return Promise.resolve();
+    todo = todo.slice(0, 500); xpKo = '';
+    function one(){
+      if (i >= todo.length || !alive() || (bad >= 5 && !ok)) return Promise.resolve();      // API fermée : on n'insiste pas
+      var x = todo[i++];
+      return get('/rest/api/user/memberof?limit=200&' + x.q).then(function(j){
+        ok++; xpAsked[x.id] = 1;
+        (j.results || []).forEach(function(g){
+          var name = txt(g.name), pn = plain(name); if (!name) return;
+          (xpGroups[name] = xpGroups[name] || {})[x.id] = 1;
+          if (!XP[x.id] && words.some(function(w){ return pn.indexOf(w) >= 0; })) XP[x.id] = { n: x.n, g: name };
+        });
+      }, function(e){ bad++; xpKo = e.message; }).then(one);
+    }
+    return Promise.all([one(), one(), one()]).then(function(){
+      if (ok) xpKo = '';
+      // Journal : noms de GROUPES partagés par 2 commentateurs au moins (calibrage), jamais de personne.
+      var rep = {}; comments.forEach(function(c){ if ((c.ancestors || []).some(function(a){ return a.type === 'comment'; })) rep[userId((c.history || {}).createdBy)] = 1; });
+      var used = {}; Object.keys(XP).forEach(function(k){ used[XP[k].g] = 1; });
+      log('[DASH] offreurs / référents : ' + Object.keys(XP).length + ' reconnu(s) sur ' + Object.keys(xpAsked).length + ' commentateur(s) vérifié(s)' + (bad ? ', ' + bad + ' échec(s) (' + xpKo + ')' : '') + ' ; groupe(s) : ' + (Object.keys(used).join(', ') || 'aucun'));
+      if (todo.length && ok) log('[DASH] groupes des commentateurs (répondants / membres) : ' + Object.keys(xpGroups).map(function(g){ var m = Object.keys(xpGroups[g]); return { g: g, n: m.length, r: m.filter(function(k){ return rep[k]; }).length }; })
+        .filter(function(x){ return x.n > 1; }).sort(function(a, b){ return b.r - a.r || a.n - b.n; }).slice(0, 15).map(function(x){ return x.g + ' (' + x.r + '/' + x.n + ')'; }).join(', '));
+    });
+  }
+  // L'auteur de ce commentaire est-il un offreur / référent pour cette fiche ?
+  function isExpert(c, meta){
+    var id = userId((c.history || {}).createdBy), m = meta[txt(c.container && c.container.id)];
+    return !!id && (!!XP[id] || !!(m && m.own.indexOf(id) >= 0));
   }
 
   document.title = 'Biblio-Tech · Tableau de bord TAM';
@@ -168,7 +211,7 @@ $script:BtDashJs = @'
       <div class="kpis" id="kpis"></div>
       <div class="card"><h2>Commentaires par jour</h2>
         <div class="leg"><span><i style="background:#0088CE"></i>Commentaires</span><span><i style="background:#F59E0B"></i>Réponses</span></div><div id="chart"></div></div>
-      <div class="card"><h2>📝 Commentaires sans réponse <span class="note" id="unote"></span></h2><div class="scroll" id="unans"></div></div>
+      <div class="card"><h2>📝 Commentaires sans réponse <span class="note" id="unote"></span></h2><p class="note" id="xnote"></p><div class="scroll" id="unans"></div></div>
       <div class="two">
         <div class="card"><h2>⭐ Consignes phares — les plus consultées</h2><p class="note" id="vnote"></p><button class="pri noexp" id="vgo" hidden>Compter les vues de toutes les fiches</button><div id="views"></div></div>
         <div class="card"><h2>💬 Pages les plus commentées</h2><div id="topc"></div></div>
@@ -178,7 +221,7 @@ $script:BtDashJs = @'
         <div class="leg"><span><i style="background:#22C55E"></i>Fiches créées</span><span><i style="background:#0088CE"></i>Fiches mises à jour (dernière modification)</span></div><div id="edit"></div></div>
       <div class="two">
         <div class="card"><h2>🆕 Nouvelles consignes</h2><div class="scroll" id="newp"></div></div>
-        <div class="card"><h2>⚠️ Fiches à revoir — actives mais non mises à jour depuis 12 mois</h2><div class="scroll" id="stale"></div></div>
+        <div class="card"><h2>⚠️ Fiches à revoir — actives mais non mises à jour depuis 12 mois</h2><p class="note" id="snote"></p><div class="scroll" id="stale"></div></div>
       </div>
       <div class="two">
         <div class="card"><h2>🗂️ Commentaires par rubrique</h2><div id="rub"></div></div>
@@ -329,7 +372,11 @@ $script:BtDashJs = @'
       if (!alive()) return;
       // Réponses postées APRÈS la période (pour savoir si une question a eu une réponse).
       var later = (toNext <= today) ? searchAll('type = comment AND created >= "' + toNext + '"' + SPACE, EXP, P.max) : Promise.resolve([]);
-      return later.catch(function(){ return []; }).then(function(after){ return { all: all, after: after }; });
+      return later.catch(function(){ return []; }).then(function(after){
+        after = after.filter(function(c){ return !!S.meta[txt(c.container && c.container.id)]; });
+        if (alive()) $('st').textContent = 'Identification des offreurs et des référents techniques…';
+        return findExperts(all.concat(after), alive).then(function(){ return { all: all, after: after }; });
+      });
     })
     .then(function(R){
       if (!R || !alive()) return;
@@ -337,7 +384,14 @@ $script:BtDashJs = @'
       for (var i = 0; i < 7; i++) { heat.push([]); for (var j = 0; j < 24; j++) heat[i].push(0); }
       for (var d = D(from); ymd(d) <= to; d = addDays(d, 1)) dayMap[ymd(d)] = { c:0, r:0, cr:0, up:0, label: fr(ymd(d)) };
       var cAnc = function(c){ return (c.ancestors || []).filter(function(a){ return a.type === 'comment'; }); };
-      var qs = {};      // questions (commentaires de 1er niveau) de la période
+      var qs = {};      // questions (commentaires de 1er niveau) de la période, hors offreurs et référents
+      var xq = 0, xdates = {}, lastOf = {}, near = {};     // leurs commentaires et le dernier de chaque fiche
+      all.concat(R.after).forEach(function(c){
+        var pk = txt(c.container && c.container.id), d = new Date(txt((c.history || {}).createdDate)); if (isNaN(d)) return;
+        var x = isExpert(c, S.meta);
+        if (x) { (xdates[pk] = xdates[pk] || []).push(d); near[userId(c.history.createdBy)] = 1; }
+        if (!lastOf[pk] || d >= lastOf[pk].d) lastOf[pk] = { d: d, x: x };
+      });
       all.forEach(function(c){
         var h = c.history || {}, when = txt(h.createdDate), day = when.slice(0, 10), isReply = cAnc(c).length > 0;
         var by = txt(h.createdBy && (h.createdBy.displayName || h.createdBy.username));
@@ -347,7 +401,8 @@ $script:BtDashJs = @'
         var ct = c.container || {}, pk = txt(ct.id || ct.title), purl = ct._links && ct._links.webui ? base + ct._links.webui : '';
         if (pk) { pages[pk] = pages[pk] || { id: txt(ct.id), k: txt(ct.title), n:0, url: purl }; pages[pk].n++; }
         if (by) { users[by] = users[by] || { k: by, n:0 }; users[by].n++; }
-        if (!isReply) qs[c.id] = { id: c.id, k: txt(ct.title), page: purl, url: purl ? purl + (purl.indexOf('?') < 0 ? '?' : '&') + 'focusedCommentId=' + c.id + '#comment-' + c.id : '', by: by, when: when, first: null };
+        if (!isReply && isExpert(c, S.meta)) xq++;
+        else if (!isReply) qs[c.id] = { pk: txt(ct.id), id: c.id, k: txt(ct.title), page: purl, url: purl ? purl + (purl.indexOf('?') < 0 ? '?' : '&') + 'focusedCommentId=' + c.id + '#comment-' + c.id : '', by: by, when: when, first: null };
       });
       // 1re réponse d'un AUTRE contributeur à chaque question.
       all.concat(R.after).forEach(function(c){
@@ -359,6 +414,14 @@ $script:BtDashJs = @'
         if (!q.first || t < q.first) q.first = t;
       });
       var ql = Object.keys(qs).map(function(k){ return qs[k]; }), delays = [], now = new Date(), un = [];
+      // Commentaire ultérieur d'un offreur / référent sur la fiche, même hors du fil : question traitée.
+      var xdone = 0;
+      ql.forEach(function(q){
+        var at = new Date(q.when), x = (xdates[q.pk] || []).filter(function(d){ return d > at; }).sort(function(a, b){ return a - b; })[0];
+        if (!x) return;
+        if (!q.first) xdone++;
+        if (!q.first || x < q.first) q.first = x;
+      });
       ql.forEach(function(q){
         if (q.first) delays.push((q.first - new Date(q.when)) / 36e5);
         else un.push({ k: q.k, url: q.url, by: q.by, date: q.when.slice(0, 10), age: Math.floor((now - new Date(q.when)) / 864e5) });
@@ -373,13 +436,17 @@ $script:BtDashJs = @'
       k.pct48 = ql.length ? Math.round(100 * delays.filter(function(x){ return x <= 48; }).length / ql.length) : null;
       k.pagesCommented = Object.keys(pages).length; k.users = Object.keys(users).length;
       S.days = Object.keys(dayMap).sort().map(function(x){ return dayMap[x]; });
-      S.pages = pages; S.users = users; S.heat = heat; S.un = un;
+      S.pages = pages; S.users = users; S.heat = heat; S.un = un; S.lastOf = lastOf;
       renderKpis(S);
       $('chart').innerHTML = dayChart(S.days, [{key:'c', name:'commentaire(s)', color:'#0088CE'}, {key:'r', name:'réponse(s)', color:'#F59E0B'}], true);
       $('unote').textContent = un.length ? '— ' + un.length + ' en attente (les plus anciennes en premier)' : '';
+      var xg = Object.keys(XP).filter(function(i){ return near[i]; }), xo = Object.keys(near).length - xg.length;
+      S.xnote = 'Offreurs et référents techniques écartés : ' + xq + ' de leurs commentaires non comptés comme questions, ' + xdone + ' question(s) considérée(s) comme traitée(s) car l\'un d\'eux a commenté ensuite.';
+      $('xnote').textContent = S.xnote + ' Reconnus : ' + (xg.length ? xg.slice(0, 15).map(function(i){ return XP[i].n; }).join(', ') + (xg.length > 15 ? '… (' + xg.length + ')' : '') + ' (par leur groupe Confluence)' : 'aucun par groupe Confluence' + (xpKo ? ' (groupes non lisibles : ' + xpKo + ')' : ''))
+        + (xo ? ' ; ' + xo + ' comme auteur(s) ou dernier(s) rédacteur(s) de la fiche' : '') + '.';
       $('unans').innerHTML = un.length ? '<table><tr><th>Fiche</th><th>Auteur</th><th>Posté le</th><th>En attente</th></tr>' + un.slice(0, 100).map(function(u){
           return '<tr><td><a href="' + esc(u.url) + '" target="_blank" title="' + esc(u.k) + '">' + esc(u.k) + '</a></td><td>' + esc(u.by) + '</td><td>' + fr(u.date) + '</td><td>' + (u.age >= 7 ? '<span class="tag">' + u.age + ' j</span>' : u.age + ' j') + '</td></tr>'; }).join('') + '</table>'
-        : '<p class="note">Toutes les questions de la période ont reçu une réponse. 👍</p>';
+        : '<p class="note">Aucune question en attente sur la période. 👍</p>';
       var tp = topOf(pages, 12); S.tp = tp;
       $('topc').innerHTML = bars(tp, tp.length ? tp[0].n : 1, true);
       var tu = topOf(users, 12); $('topu').innerHTML = bars(tu, tu.length ? tu[0].n : 1, false);
@@ -406,15 +473,16 @@ $script:BtDashJs = @'
           $('likes').innerHTML = bars(ll, ll.length ? ll[0].n : 1, true); S.likes = ll;
         } else { $('lnote').textContent = 'Nombre de « J\'aime » indisponible via l\'API sur cette instance.'; $('likes').innerHTML = ''; S.likes = []; }
         // Fiches à revoir : actives (commentées / consultées) et non modifiées depuis 12 mois.
-        var lim = addDays(new Date(), -365), stale = [];
-        Object.keys(S.pages).forEach(function(pk){ var p = S.pages[pk], m = S.meta[p.id]; if (m && m.lu && new Date(m.lu) < lim) stale.push({ k: p.k, url: p.url, n: p.n, lu: m.lu.slice(0, 10) }); });
+        var lim = addDays(new Date(), -365), stale = [], xs = 0;
+        Object.keys(S.pages).forEach(function(pk){ var p = S.pages[pk], m = S.meta[p.id]; if (!m || !m.lu || !(new Date(m.lu) < lim)) return; if ((S.lastOf[p.id] || {}).x) { xs++; return; } stale.push({ k: p.k, url: p.url, n: p.n, lu: m.lu.slice(0, 10) }); });
         stale.sort(function(a, b){ return b.n - a.n; }); S.stale = stale;
+        $('snote').textContent = xs ? xs + ' fiche(s) écartée(s) : un offreur ou un référent technique y a apporté la dernière réponse.' : '';
         $('stale').innerHTML = stale.length ? '<table><tr><th>Fiche</th><th>Dernière mise à jour</th><th>Commentaires</th></tr>' + stale.slice(0, 60).map(function(s){
             return '<tr><td><a href="' + esc(s.url) + '" target="_blank" title="' + esc(s.k) + '">' + esc(s.k) + '</a></td><td><span class="tag">' + fr(s.lu) + '</span></td><td>' + s.n + '</td></tr>'; }).join('') + '</table>'
-          : '<p class="note">Aucune fiche active de la période n\'a plus de 12 mois sans mise à jour. 👍</p>';
+          : '<p class="note">Aucune fiche active à revoir sur la période. 👍</p>';
         renderKpis(S);
         var k = S.k;
-        last = { done: true, from: from, to: to, base: base, truncated: truncated, scope: scopeNames(), people: [], k: k,
+        last = { done: true, from: from, to: to, base: base, truncated: truncated, scope: scopeNames(), people: [], k: k, expertNote: S.xnote,
           days: S.days.map(function(d){ return { d: d.label, c: d.c, r: d.r, cr: d.cr, up: d.up }; }),
           unanswered: S.un.slice(0, 500), topPages: topOf(S.pages, 100).map(function(p){ var m = S.meta[p.id] || {}; return { k: p.k, n: p.n, url: p.url, lu: txt(m.lu).slice(0, 10), rub: m.rub || '', likes: (S.likesMap || {})[p.id] }; }),
           topUsers: topOf(S.users, 100), views: S.views, viewsSource: S.viewsSource, likes: S.likes,
@@ -1067,6 +1135,7 @@ function New-BtDashboardWorkbook {
         $r = 2; foreach ($u in @($Data.unanswered)) { & $link $ws $r 1 ([string]$u.url) ([string]$u.k); $r++ }
         $nUn = $r - 1
         if ($nUn -ge 2) { & $dateFmt $ws.Range("C2:C$nUn") }
+        if ($Data.expertNote) { & $one $ws ($nUn + 2) 1 ([string]$Data.expertNote) }
 
         # --- Pages commentées.
         $ws = $S['Pages commentées']
@@ -1354,7 +1423,7 @@ function New-BtDashWebView {
             return
         }
         $sc = Get-BtDashScope $c
-        $p = @{ base = $c.Config.BaseUrl.TrimEnd('/'); space = [string]$c.Config.SpaceKey; max = [int]$c.Config.DashMaxComments; viewMax = [int]$c.Config.DashViewPages; homeId = [string]$c.Config.HomePageId; scope = @($sc.Pages); miss = @($sc.Missing); ver = [string]$c.Config.Version } | ConvertTo-Json -Compress -Depth 4
+        $p = @{ base = $c.Config.BaseUrl.TrimEnd('/'); space = [string]$c.Config.SpaceKey; max = [int]$c.Config.DashMaxComments; viewMax = [int]$c.Config.DashViewPages; homeId = [string]$c.Config.HomePageId; experts = @($c.Config.DashExpertGroups | Where-Object { $_ }); scope = @($sc.Pages); miss = @($sc.Missing); ver = [string]$c.Config.Version } | ConvertTo-Json -Compress -Depth 4
         try { [void]$s.CoreWebView2.ExecuteScriptAsync($script:BtDashJs.Replace('__P__', $p)) } catch { Write-BtLog "[DASH] Injection KO : $($_.Exception.Message)" }
     })
     $wv.Source = [uri](Get-BtDashUrl $Ctx)

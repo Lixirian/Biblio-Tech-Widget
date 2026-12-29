@@ -1,5 +1,18 @@
 # Historique des versions
 
+## 1.1.31 — 2026-12-29
+
+- **Offreurs et référents techniques** (demande de l'utilisateur : ce sont eux qui répondent). `findExperts` lit les
+  groupes de chaque commentateur (`/rest/api/user/memberof`, 500 personnes au plus, 3 requêtes à la fois, une seule
+  fois par personne) et retient ceux dont un groupe contient un mot de `DashExpertGroups` ; `isExpert` ajoute l'auteur
+  et le dernier rédacteur de la fiche commentée.
+- Leurs commentaires de premier niveau ne sont pas des questions ; ils traitent les questions ANTÉRIEURES de la
+  même fiche, même hors du fil (délai de première réponse compris). « Fiches à revoir » : écartée si le dernier
+  commentaire vient de l'un d'eux. L'indicateur « Fiches > 12 mois » (comptage) est inchangé.
+- Écran : personnes reconnues et nombre de commentaires écartés ; Excel : le nombre seulement. Journal : noms de
+  groupes partagés par 2 commentateurs au moins, jamais de personne. Rien n'est stocké.
+- À VALIDER SUR LE TERRAIN : noms réels des groupes. Page injectée validée dans Edge face à un faux Confluence.
+
 ## 1.1.30 — 2026-12-29
 
 - **Consultations par personne : « 0 personne sur 992 fiches »** (constat terrain en 1.1.29). `pickPeople` ne lisait que

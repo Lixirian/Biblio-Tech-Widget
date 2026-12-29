@@ -7,7 +7,7 @@
 $Config = @{
     # Version de l'application. À INCRÉMENTER à chaque publication (build-release.ps1
     # lit cette valeur pour nommer le zip, la release GitHub et latest.json).
-    Version            = '1.1.30'
+    Version            = '1.1.31'
 
     # ----- Confluence -----
     # URL de l'instance (sans slash final).
@@ -41,6 +41,9 @@ $Config = @{
     DashScopePages     = @()
     # 2) sous-pages de l'accueil ajoutées au périmètre, par leur titre.
     DashScopeRubrics   = @('Pôle Postes Métier', 'Pôle Bureautique - Demandes')
+    # Offreurs et référents techniques (ils répondent aux commentaires) : membres d'un groupe
+    # Confluence dont le nom contient l'un de ces mots (accents et majuscules ignorés).
+    DashExpertGroups   = @('offreur', 'referent')
     DashViewPages      = 1000    # comptage des vues, à la demande : nb max de fiches (une requête par fiche, 3 à la fois)
     RecentCount        = 12      # pages « mises à jour récemment » sur l'accueil
     MinQueryLength     = 2       # nb de caractères avant la recherche automatique

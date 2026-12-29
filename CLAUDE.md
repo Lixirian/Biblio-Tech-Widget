@@ -105,6 +105,8 @@ latest.json             manifeste lu par les postes (écrit UNIQUEMENT par le bu
   requête de `BtDashJs` passe par `SCOPE` (pages) ou `inScope` (commentaires, classements) ; jamais de repli sur tout
   le site ni sur une autre mesure ; partie introuvable = signalée. Consultations par personne : à la demande, jamais
   stockées, aucun nom dans le journal.
+  Offreurs / référents techniques (`isExpert`, 1.1.31) : ils RÉPONDENT ; jamais comptés comme questions. Reconnus par
+  groupe Confluence (`DashExpertGroups`) ou auteur de la fiche ; jamais de liste de noms dans le dépôt (public).
 
 ## Publication
 
