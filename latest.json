@@ -1,13 +1,13 @@
 {
-    "version":  "1.1.31",
-    "zip":  "BiblioTech-Widget_version1.1.31.zip",
-    "url":  "https://github.com/Lixirian/Biblio-Tech-Widget/releases/download/v1.1.31/BiblioTech-Widget_version1.1.31.zip",
-    "sha256":  "FADCB5F276587F826FA338DEE7FA3709D2E2EA8A5B39676A0A9B6D957E626695",
-    "sig":  "BQ7A3YMapohbNn7Jd6vDU5iU/60TazmhVMUPmq0/1dIoo+gfaOJJeRz/LpIhP9pMN+UhO5YMjWtYdVUMsto5H14DZCN7jAp6nb6ICcL6CJkxtfGFkz/BFfEpjRYPtrnllgEVdDky8FFvo9qZH/oiUCATAX0Gc2MAdTPxbCHDKY33l1IGjtKla0Jff0c7SNTAO+/Eiwq1fz/3vxtb4B+B6QKm6NcC5U9qIjFXbXok50r+5LgbkLOPAVKj85vhU/4jYEQR7MfjIhhE/RCIv+YtFG6ZAHHI/N9QPkTwBemY09WTzD+DdATgNWzWTLCgklYoKz0xOkp885f1m5Iv/bPIjyEhPR5EST665OLiVdn+DWf12zyfcUZKy3SpClSdEkb0ti/Wa+TSIeDSsvX8LQ2l1XXqvmfSC+JOwYysAKawjSO5fiUXU7X7925FOC4kEVMQwNYh+78oQ9yHnCPJxvjxBCS3Vvxujh0aNl/dyyAJyvmGrKnyYWgRSZMXw0RslwDC",
+    "version":  "1.1.32",
+    "zip":  "BiblioTech-Widget_version1.1.32.zip",
+    "url":  "https://github.com/Lixirian/Biblio-Tech-Widget/releases/download/v1.1.32/BiblioTech-Widget_version1.1.32.zip",
+    "sha256":  "4B28E613A56CE489F57848B78D6E7D6C5892BD758A444DDE5B016DF1EBA10681",
+    "sig":  "triSofBnwSqqFSctoLfoWzxN33br43ZX4LJfqP+fz+t3Vfg3hoy7h2GTx0qiWAHEAe6gX/hIzwsvz6uqSdtgnIrP9bIyGqjuhxgRLDXdFJcHbIkfVPkSRYD5lDuMv+DfZGcsZjRzV+imKaj9lJLD+R499Yy2sExBWtChu5p+8a+AgHAEp8/R0aW3KNgMyGaFjbF20HkZWqjYjIYZZDm6jNObfPLKE4A/F8rvXdtihyPkQthQofhAs8JG9pd4UR2RDKRtjPCzPsp36tAA42E9wml6L32+95Tjww/pqNTrSdo+u+L/0Xri7lyLfRicD4OiVDqTsSEvWkT1yjJ6RW4ufO936CkcZYcq74RRAVbg5AJePQJKdk2cDH5291pMkDII6stiEfn0Z9xO8l/Ner6RnibdjCbkU0GfI4Ev23/JliZY0okxdFg57XeWDd1v1Xm9i/ElMOOX8SZKmyS2h66CW37zvmEO4V4rPCzHl+Ac+c4ypIPoU1nJ2WdAvowc7H7i",
     "date":  "2026-12-29",
     "notes":  [
-                  "Commentaires sans réponse : les offreurs et les référents techniques sont pris en compte. Leurs commentaires ne sont plus comptés comme des questions, et une question est considérée comme traitée dès que l\u0027un d\u0027eux a commenté la fiche ensuite, même hors du fil de réponse.",
-                  "Fiches à revoir : une fiche dont le dernier commentaire vient d\u0027un offreur ou d\u0027un référent technique n\u0027y figure plus.",
-                  "L\u0027encart indique qui a été reconnu et combien de commentaires ont été écartés. Les offreurs et référents sont reconnus par leur groupe Confluence, ou comme auteurs de la fiche."
+                  "Consignes phares : après un clic sur « Compter les vues de toutes les fiches », l\u0027encart montre aussitôt que le comptage est en cours (barre et nombre de fiches lues). Jusqu\u0027ici, seul l\u0027encart « Consultations par personne », plus bas, l\u0027indiquait.",
+                  "Consignes phares : le classement s\u0027affiche dès la fin du comptage, sans attendre la recherche des noms des personnes.",
+                  "Si le comptage échoue ou ne donne rien, l\u0027encart « Consignes phares » en indique maintenant la raison."
               ]
 }
