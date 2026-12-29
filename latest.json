@@ -1,19 +1,14 @@
 {
-    "version":  "1.1.28",
-    "zip":  "BiblioTech-Widget_version1.1.28.zip",
-    "url":  "https://github.com/Lixirian/Biblio-Tech-Widget/releases/download/v1.1.28/BiblioTech-Widget_version1.1.28.zip",
-    "sha256":  "B01D04543BA6DA220610BA7051DEC3E60C297AE051F557E85B4617884BB2081B",
-    "sig":  "hH58nS7AFnZJ7fwpJt9gCqZt3iZrSDzHUFEGb2EYUrWRiKcD4TAvzdkDjIGFNEvb1zwezuuJDz5AsjaUohMPa0nOmOhQJbeOBFwC249AIFn0ARfk015Y4MKZIihaSvsktI+aMfU0KEMJ0VY/lxYGENMSVR7tfDNi9M5ifCJ//zP4NYrwBThjO//5+W/vI/J7YlUcBJPkRQHStnJeP5NDKcHPrPmcHw4z2RmIJv3n40n7kqwlcOS9x/snBuU2/z5Jmkmc+R4bgMXAAYu3ljcgqXKQp4dTc8TGh/Zwzw4UYuMG0cl9VLZ6IYH4u4t98tSqJhfs9nUdFRv/4KHS5pXIIx6aOkG6Zt84ZZ8iuTIxq8sElOoT6PnT6YCpZCD+mrPQU1204uOnSgUeXgSatZKY0EK3DiiYv95erWjTz3gNyPJZYHvYRvX43Vpz+/5mVokvOVwQ4dv5zjplyVHSIksCUCXXjhjqiv1jKoGzObsPWC0tGlOgUobOErU05mYwJ8l1",
-    "date":  "2026-12-27",
+    "version":  "1.1.29",
+    "zip":  "BiblioTech-Widget_version1.1.29.zip",
+    "url":  "https://github.com/Lixirian/Biblio-Tech-Widget/releases/download/v1.1.29/BiblioTech-Widget_version1.1.29.zip",
+    "sha256":  "C8EF91E979FD5608D5982BA6D0DF7B3AC25921DDCD4E21CCC2C014255DAB0CEB",
+    "sig":  "Fw329rybDB8Tq2pp4ez9OGBSiC6/Zuict6+1X/tkw0x0eum4x7NV2EY1ucA+xdEYPZPlnKWcRlhaBDvToYKLcux3U3XcYOLg3PToVgrCRJkmUU4o5g5miAKngLN8NH7XKenKCkKH0Xq8xfrAkor3+YCmmmyEymvYmb1pQIHpoT2lwIu+bBYu5v04NQHZvC0oHLZ+VXONAM1TmVIBLKC93GLstI2JfG0IhibAF5zoEsEbtV92w5mLz6bpi6vT9SgpAxn9C0gFqddwRmdBOJwSpKtzQTet81aw55192VtGUuwRd6T6ryFkXR0f8NF+Ryjc39hvtjgDvHsk3efHgLWjaI0XhB3AyxaTlNdJqYC8fVYmO9CxQXzEMHGgdpg95uuAT4nlxghkVUBzKHxcFXwFFnJ+eBqmx9lGNlxDPKUCxwNGyAxe6ObGiyUkgStmFNCqh7JNYNvXH8OYowW9/CoJzmNolTWFsgl+68YT4zOP4bp7fEwU4BuYWgKx44AjqSAB",
+    "date":  "2026-12-29",
     "notes":  [
-                  "Tableau de bord : il porte désormais uniquement sur le périmètre TAM, c\u0027est-à-dire les fiches rattachées à la rubrique « TAM / Gestionnaire en Production » de l\u0027accueil. Commentaires, commentaires sans réponse, délais, nouvelles fiches et exports sont tous concernés.",
-                  "Tableau de bord : nouvel encart « Consultations par personne » (nombre de vues et de fiches TAM différentes consultées), chargé à la demande et repris dans les exports. Il dépend des statistiques de Confluence et de vos droits.",
-                  "Tableau de bord : le périmètre pris en compte est affiché en haut de la page.",
-                  "Connexion plus fiable : après une session expirée, une coupure réseau ou l\u0027arrêt du navigateur intégré (veille prolongée), Biblio-Tech se reconnecte et relance votre recherche tout seul, sans rester bloqué sur « Connexion ».",
-                  "Une recherche tapée pendant la connexion n\u0027est plus perdue : elle part dès que la session est ouverte.",
-                  "« Afficher plus » présente désormais tous les résultats, sans oubli ni doublon ; si la suite ne peut pas être chargée, les résultats déjà affichés restent à l\u0027écran.",
-                  "Recherche plus précise : les nombres comptent (« windows 11 », « erreur 1603 »), les tournures comme « puis-je » ou « peut-on » sont comprises, et « accès badge » exige bien les deux mots.",
-                  "Tableau de bord : il se recharge correctement après une reconnexion.",
-                  "Vos épinglés et votre historique sont protégés par une copie de secours sur votre poste ; « Effacer » l\u0027historique la supprime aussi."
+                  "Tableau de bord : le périmètre comprend désormais, en plus de la rubrique « TAM / Gestionnaire en Production », le « Pôle Postes Métier » et le « Pôle Bureautique - Demandes », avec toutes leurs sous-pages. Tous les encarts et les exports sont concernés.",
+                  "Consignes phares : l\u0027encart n\u0027affiche plus les pages les plus commentées à la place des plus consultées. Si la liste est partielle, il le dit, et un bouton « Compter les vues de toutes les fiches » la complète (selon vos droits sur les statistiques Confluence).",
+                  "Tableau de bord : si une partie du périmètre est introuvable, elle est signalée en haut de la page et dans les exports.",
+                  "Tableau de bord : seule la section « TAM / Gestionnaire en Production » de l\u0027accueil est prise en compte, et non plus toute section dont le titre contient « TAM »."
               ]
 }
