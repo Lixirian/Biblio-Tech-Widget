@@ -1,5 +1,21 @@
 # Historique des versions
 
+## 1.1.29 — 2026-12-29
+
+- **Périmètre du tableau de bord élargi** (demande de l'utilisateur) : aux pages de la section « TAM /
+  Gestionnaire en Production » s'ajoutent les sous-pages de l'accueil nommées dans `DashScopeRubrics`
+  (« Pôle Postes Métier », « Pôle Bureautique - Demandes ») et toutes leurs descendantes. Identifiants pris dans
+  les rubriques déjà lues sur l'accueil ; à défaut, recherche par titre sous l'accueil (`find`).
+- **Section comparée par titre entier** (`ConvertTo-BtTitleKey` : casse, accents, émojis, ponctuation et pluriel
+  ignorés) ; `DashScopeTitle` était un simple mot et retenait toute section contenant « TAM ».
+- `Get-BtDashScope` rend `Pages` + `Missing` ; une partie introuvable est affichée (écran, exports, journal).
+- **Consignes phares** : plus de repli sur les pages les plus commentées. Classement du site filtré, exact à
+  partir de 12 fiches ; en dessous, liste annoncée partielle et comptage fiche par fiche à la demande (même
+  chargement que « Consultations par personne »), en commençant par les fiches consultées et commentées.
+  `DashViewPages` 300 -> 1000, liste des fiches lue au clic seulement.
+- Tests : 151 vérifications ; page injectée validée dans Edge face à un faux Confluence (4 scénarios) et export
+  Excel relu. À VALIDER SUR LE TERRAIN : titres réels des pôles, API de consultation.
+
 ## 1.1.28 — 2026-12-27
 
 - **Tableau de bord limité au périmètre TAM** (demande de l'utilisateur ; pas d'option « tout le site ») :

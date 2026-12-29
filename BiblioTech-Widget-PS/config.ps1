@@ -7,7 +7,7 @@
 $Config = @{
     # Version de l'application. À INCRÉMENTER à chaque publication (build-release.ps1
     # lit cette valeur pour nommer le zip, la release GitHub et latest.json).
-    Version            = '1.1.28'
+    Version            = '1.1.29'
 
     # ----- Confluence -----
     # URL de l'instance (sans slash final).
@@ -32,13 +32,16 @@ $Config = @{
     PageSize           = 20      # résultats par page (« Afficher plus » charge la suite)
     CategScanMax       = 8000    # index local des catégories : nb max de fiches (parcours complet hebdomadaire)
     DashMaxComments    = 5000    # tableau de bord : nb max de commentaires chargés par plage de dates
-    # Périmètre du tableau de bord : fiches rattachées aux pages liées dans la section de
-    # l'accueil dont le titre contient ce mot (« TAM / Gestionnaire en Production »).
-    DashScopeTitle     = 'TAM'
-    # Identifiants de pages imposés (ex. @('123456', '234567')), utiles si le profil de
-    # l'utilisateur ne montre pas cette section sur l'accueil. Vide = lecture de l'accueil.
+    # Périmètre du tableau de bord = ces pages ET toutes leurs sous-pages :
+    # 1) pages liées dans la section de l'accueil portant CE titre (titre entier ; majuscules,
+    #    accents, émojis et ponctuation ignorés) ;
+    DashScopeTitle     = 'TAM / Gestionnaire en Production'
+    #    ou identifiants de pages imposés à la place de la section (ex. @('123456', '234567')),
+    #    si le profil de l'utilisateur ne la montre pas sur l'accueil. Vide = lecture de l'accueil ;
     DashScopePages     = @()
-    DashViewPages      = 300     # consultations : nb max de fiches interrogées (une requête par fiche)
+    # 2) sous-pages de l'accueil ajoutées au périmètre, par leur titre.
+    DashScopeRubrics   = @('Pôle Postes Métier', 'Pôle Bureautique - Demandes')
+    DashViewPages      = 1000    # comptage des vues, à la demande : nb max de fiches (une requête par fiche, 3 à la fois)
     RecentCount        = 12      # pages « mises à jour récemment » sur l'accueil
     MinQueryLength     = 2       # nb de caractères avant la recherche automatique
     SearchDebounceMs   = 450     # pause de frappe avant de lancer la recherche

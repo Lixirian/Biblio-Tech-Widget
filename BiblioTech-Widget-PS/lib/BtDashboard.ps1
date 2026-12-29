@@ -62,11 +62,18 @@ $script:BtDashJs = @'
       .then(function(j){ return (typeof j.totalSize === 'number') ? j.totalSize : null; }, function(){ return null; });
   }
 
-  // ---------- périmètre TAM ----------
+  // ---------- périmètre suivi ----------
   // TOUT le tableau de bord est limité aux fiches rattachées aux pages P.scope (section TAM de
-  // l'accueil) : ces pages et leurs descendantes. Périmètre illisible = message, jamais tout le site.
-  var SCOPE = '', roots = {}, scopeP = null;
+  // l'accueil + pôles ajoutés) : ces pages et toutes leurs descendantes. Périmètre illisible =
+  // message, jamais tout le site ; partie introuvable (P.miss) = signalée, jamais ignorée en silence.
+  var SCOPE = '', roots = {}, miss = [], scopeP = null;
   function resolveLink(l){
+    // Pôle connu par son seul titre (absent des rubriques lues sur l'accueil) : recherché sous l'accueil.
+    if (l.find) {
+      if (!/^\d+$/.test(txt(P.homeId))) return Promise.resolve(null);
+      return get('/rest/api/content/search?limit=1&cql=' + encodeURIComponent('type = page AND ancestor = ' + P.homeId + ' AND title = "' + txt(l.t).replace(/["\\]/g, '') + '"'))
+        .then(function(j){ var c = (j.results || [])[0]; return c ? { id: txt(c.id), t: txt(l.t) } : null; }, function(){ return null; });
+    }
     if (/^\d+$/.test(txt(l.id))) return Promise.resolve({ id: txt(l.id), t: txt(l.t) });
     // Lien court : /display/ESPACE[/Titre] ou /spaces/ESPACE[/overview].
     var path = ''; try { path = new URL(l.u, base + '/').pathname; } catch(e){}
@@ -82,19 +89,25 @@ $script:BtDashJs = @'
   function scope(){
     if (!scopeP) scopeP = Promise.all((P.scope || []).map(resolveLink)).then(function(r){
       var lost = 0;
-      r.forEach(function(x){
-        if (!x || !/^\d+$/.test(x.id)) { lost++; return; }
+      miss = (P.miss || []).map(txt);
+      r.forEach(function(x, i){
+        if (!x || !/^\d+$/.test(x.id)) { if (P.scope[i].find) miss.push(txt(P.scope[i].t)); else lost++; return; }
         if (x.id !== txt(P.homeId) && !roots[x.id]) roots[x.id] = x.t;      // l'accueil couvrirait tout le site
       });
       var ids = Object.keys(roots);
-      log('[DASH] périmètre TAM : ' + ids.length + ' page(s) de départ' + (lost ? ', ' + lost + ' lien(s) non résolu(s)' : ''));
-      if (!ids.length) { scopeP = null; $('scope').textContent = 'Périmètre TAM introuvable : aucun chiffre affiché.'; throw new Error('périmètre TAM introuvable sur la page d\'accueil (section « TAM » absente de votre profil ?).'); }
+      log('[DASH] périmètre : ' + ids.length + ' page(s) de départ' + (lost ? ', ' + lost + ' lien(s) non résolu(s)' : '') + (miss.length ? ' ; NON TROUVÉ : ' + miss.join(' | ') : ''));
+      if (!ids.length) { scopeP = null; $('scope').textContent = 'Périmètre introuvable : aucun chiffre affiché.'; throw new Error('périmètre introuvable sur la page d\'accueil (' + miss.join(', ') + ').'); }
+      if (miss.length) scopeP = null;                                       // « Actualiser » réessaie
       SCOPE = ' AND (id in (' + ids.join(',') + ') OR ancestor in (' + ids.join(',') + '))';
-      $('scope').textContent = 'Périmètre TAM : ' + ids.map(function(i){ return roots[i] || i; }).join(' · ');
+      $('scope').textContent = 'Périmètre : ' + scopeNames().join(' · ');
     });
     return scopeP;
   }
-  // Rubrique TAM d'une fiche : la page de départ dont elle dépend (la plus proche).
+  // Pages de départ affichées à l'écran et dans les exports ; ce qui manque y figure aussi.
+  function scopeNames(){
+    return Object.keys(roots).map(function(i){ return roots[i] || i; }).concat(miss.map(function(m){ return '⚠ non trouvé, donc non compté : ' + m; }));
+  }
+  // Rubrique d'une fiche : la page de départ dont elle dépend (la plus proche).
   function rubOf(c){
     if (roots[txt(c.id)] !== undefined) return roots[txt(c.id)] || txt(c.title);
     var a = (c.ancestors || []).filter(function(x){ return roots[txt(x.id)] !== undefined; }).pop();
@@ -151,13 +164,13 @@ $script:BtDashJs = @'
       <button data-d="1">Aujourd'hui</button><button data-d="7">7 j</button><button data-d="30">30 j</button><button data-d="90">90 j</button>
       <button class="pri" id="go">Actualiser</button><button id="xl" title="Classeur Excel avec graphiques et liens, enregistré dans Téléchargements">⬇ Exporter Excel</button><button id="ht" title="Page autonome à agencer (déplacer, retirer, ajouter des encarts), à présenter ou à reprendre dans PowerPoint / Power BI ; enregistrée dans Téléchargements">⬇ Exporter en page HTML</button><span id="st"></span></header>
     <main>
-      <p class="note" id="scope" style="margin:0">Lecture du périmètre TAM…</p>
+      <p class="note" id="scope" style="margin:0">Lecture du périmètre…</p>
       <div class="kpis" id="kpis"></div>
       <div class="card"><h2>Commentaires par jour</h2>
         <div class="leg"><span><i style="background:#0088CE"></i>Commentaires</span><span><i style="background:#F59E0B"></i>Réponses</span></div><div id="chart"></div></div>
       <div class="card"><h2>📝 Commentaires sans réponse <span class="note" id="unote"></span></h2><div class="scroll" id="unans"></div></div>
       <div class="two">
-        <div class="card"><h2>⭐ Consignes phares — les plus consultées</h2><p class="note" id="vnote"></p><div id="views"></div></div>
+        <div class="card"><h2>⭐ Consignes phares — les plus consultées</h2><p class="note" id="vnote"></p><button class="pri noexp" id="vgo" hidden>Compter les vues de toutes les fiches</button><div id="views"></div></div>
         <div class="card"><h2>💬 Pages les plus commentées</h2><div id="topc"></div></div>
       </div>
       <div class="card"><h2>👁️ Consultations par personne</h2><p class="note" id="pnote"></p><button class="pri noexp" id="pgo" hidden>Charger les consultations</button><div class="scroll" id="people"></div></div>
@@ -286,7 +299,7 @@ $script:BtDashJs = @'
     h += kpi('Contributeurs', k.users, '');
     h += kpi('Nouvelles fiches', k.created === null ? '…' : k.created, delta(k.created, k.prevCreated));
     h += kpi('Fiches mises à jour', k.updated === null ? '…' : k.updated, delta(k.updated, k.prevUpdated));
-    h += kpi('Fiches > 12 mois sans mise à jour', k.stale12 === null ? '…' : k.stale12, 'sur l\'ensemble du périmètre TAM', k.stale12 ? 'warn' : '');
+    h += kpi('Fiches > 12 mois sans mise à jour', k.stale12 === null ? '…' : k.stale12, 'sur l\'ensemble du périmètre', k.stale12 ? 'warn' : '');
     $('kpis').innerHTML = h;
   }
 
@@ -307,7 +320,7 @@ $script:BtDashJs = @'
     var EXP = 'ancestors,container,history';
     var cqlC = 'type = comment AND created' + rng(from, toNext) + SPACE;
 
-    $('people').innerHTML = ''; $('pgo').hidden = true; $('pnote').textContent = '';
+    $('people').innerHTML = ''; $('pgo').hidden = true; $('vgo').hidden = true; $('pnote').textContent = '';
     S.meta = {};
     var truncated = false;
     scope().then(function(){ return searchAll(cqlC, EXP, P.max, function(n, tot){ if (alive()) $('st').textContent = 'Chargement des commentaires… ' + n + (tot ? ' / ' + tot : ''); }); })
@@ -376,12 +389,16 @@ $script:BtDashJs = @'
       return Promise.all([ editorial(S, from, toNext, pFrom), rubriques(S), views(S, from, to), likes(tp, S) ]).then(function(res){
         if (!alive()) return;
         var v = res[2], lk = res[3];
-        // Consignes phares.
-        if (v && v.length) { $('vnote').textContent = 'Source : statistiques de consultation Confluence.'; $('views').innerHTML = bars(v.slice(0, 12), v[0].n, true); S.views = v.slice(0, 50); S.viewsSource = 'Consultations (statistiques Confluence)'; }
-        else {
-          $('vnote').textContent = 'Statistiques de consultation indisponibles via l\'API sur cette instance (calibrage en cours) : en attendant, pages les plus commentées sur la période.';
-          $('views').innerHTML = bars(tp.slice(0, 8), tp.length ? tp[0].n : 1, true); S.views = tp.slice(0, 8); S.viewsSource = 'Commentaires (consultations indisponibles via l\'API)';
-        }
+        // Consignes phares : fiches du périmètre présentes dans le classement du site. À partir de 12,
+        // le haut du classement est exact (une fiche absente a moins de vues) ; en dessous, la liste
+        // est partielle et le comptage fiche par fiche est proposé (probePeople). Jamais remplacée
+        // par une autre mesure.
+        var vl = v.list; S.viewsPartial = vl.length < 12;
+        showViews(S, vl, vl.length >= 12 ? 'Source : statistiques de consultation Confluence.'
+          : vl.length ? 'Liste partielle : ' + vl.length + ' fiche(s) du périmètre seulement figurent parmi les pages les plus consultées du site.'
+          : v.ok ? 'Aucune fiche du périmètre ne figure parmi les pages les plus consultées du site.'
+          : 'Classement des pages les plus consultées indisponible sur cette instance.',
+          vl.length >= 12 ? '' : vl.length ? ' - liste partielle' : ' - classement indisponible ou sans fiche du périmètre');
         // J'aime.
         if (lk) {
           var ll = lk.filter(function(x){ return x.n > 0; }).sort(function(a, b){ return b.n - a.n; });
@@ -397,7 +414,7 @@ $script:BtDashJs = @'
           : '<p class="note">Aucune fiche active de la période n\'a plus de 12 mois sans mise à jour. 👍</p>';
         renderKpis(S);
         var k = S.k;
-        last = { done: true, from: from, to: to, base: base, truncated: truncated, scope: Object.keys(roots).map(function(i){ return roots[i] || i; }), people: [], k: k,
+        last = { done: true, from: from, to: to, base: base, truncated: truncated, scope: scopeNames(), people: [], k: k,
           days: S.days.map(function(d){ return { d: d.label, c: d.c, r: d.r, cr: d.cr, up: d.up }; }),
           unanswered: S.un.slice(0, 500), topPages: topOf(S.pages, 100).map(function(p){ var m = S.meta[p.id] || {}; return { k: p.k, n: p.n, url: p.url, lu: txt(m.lu).slice(0, 10), rub: m.rub || '', likes: (S.likesMap || {})[p.id] }; }),
           topUsers: topOf(S.users, 100), views: S.views, viewsSource: S.viewsSource, likes: S.likes,
@@ -443,7 +460,7 @@ $script:BtDashJs = @'
     });
   }
 
-  // Commentaires par rubrique TAM (page de départ dont dépend la fiche, lue par inScope).
+  // Commentaires par rubrique (page de départ dont dépend la fiche, lue par inScope).
   function rubriques(S){
     var m = {};
     Object.keys(S.pages).forEach(function(pk){ var p = S.pages[pk], r = (S.meta[p.id] || {}).rub || '(non classée)'; m[r] = (m[r] || 0) + p.n; });
@@ -467,8 +484,16 @@ $script:BtDashJs = @'
   }
 
   // Consultations : essais d'API Confluence Analytics (journalisés pour calibrage).
+  // Rend { list: fiches du périmètre, ok: un classement a bien été lu }.
   var viewTried = false;
+  function showViews(S, list, note, src){
+    S.views = list.slice(0, 50); S.viewsSource = 'Consultations (statistiques Confluence)' + (src || '');
+    $('vnote').textContent = note;
+    $('views').innerHTML = list.length ? bars(list.slice(0, 12), list[0].n, true) : '';
+    if (last && last.done) { last.views = S.views; last.viewsSource = S.viewsSource; }
+  }
   function views(S, from, to){
+    var ok = false;
     var sp = P.space ? '&spaceKey=' + encodeURIComponent(P.space) : '';
     var cands = [
       '/rest/confanalytics/1.0/instance/topContent?limit=100&fromDate=' + from + '&toDate=' + to + sp,
@@ -488,15 +513,16 @@ $script:BtDashJs = @'
     }
     var i = 0;
     function next(){
-      if (i >= cands.length) return Promise.resolve(null);
+      if (i >= cands.length) return Promise.resolve({ list: [], ok: ok });
       var u = cands[i++];
       return get(u).then(function(j){
         var list = pick(j);
         if (!viewTried) log('[DASH] consultations ' + u.split('?')[0] + ' -> OK, ' + list.length + ' élément(s) ; clés=' + Object.keys(j || {}).slice(0, 12).join(','));
         if (!list.length) return next();
-        // Classement de tout le site : seules les fiches du périmètre TAM sont gardées.
+        ok = true;
+        // Classement de tout le site : seules les fiches du périmètre sont gardées.
         return inScope(list.map(function(x){ return { container: { id: x.id }, v: x }; }), S.meta)
-          .then(function(l){ return l.length ? l.map(function(x){ return x.v; }) : next(); });
+          .then(function(l){ return l.length ? { list: l.map(function(x){ return x.v; }).sort(function(a, b){ return b.n - a.n; }), ok: true } : next(); });
       }, function(e){ if (!viewTried) log('[DASH] consultations ' + u.split('?')[0] + ' -> ' + e.message); return next(); });
     }
     return next().then(function(r){ viewTried = true; return r; });
@@ -520,34 +546,51 @@ $script:BtDashJs = @'
     }).filter(function(x){ return x.u && x.n > 0; });
   }
   function probePeople(S, from, to, alive){
-    // Fiches à interroger : les plus récemment modifiées du périmètre.
-    var cql = 'type = page' + SPACE + SCOPE + ' ORDER BY lastmodified DESC';
-    searchAll(cql, '', P.viewMax).then(function(pages){
-      pages = pages.slice(0, P.viewMax);
-      if (!alive() || !pages.length) return;
-      return viewsOf(txt(pages[0].id), from, to).then(function(j){
+    var cql = 'type = page' + SPACE + SCOPE;
+    Promise.all([ get('/rest/api/content/search?limit=1&cql=' + encodeURIComponent(cql + ' ORDER BY lastmodified DESC')), count(cql) ]).then(function(r){
+      var p0 = (r[0].results || [])[0], total = r[1];
+      if (!alive() || !p0) return;
+      return viewsOf(txt(p0.id), from, to).then(function(j){
         // Journal : noms des champs seulement, jamais de nom de personne ni de valeur.
         var a0 = Array.isArray(j) ? j[0] : null; if (!a0 && j) Object.keys(j).some(function(k){ if (Array.isArray(j[k])) { a0 = j[k][0]; return true; } });
         log('[DASH] consultations par personne -> OK ; ' + (a0 && typeof a0 === 'object' ? 'champs=' + Object.keys(a0).slice(0, 12).join(',') : 'aucune ligne lisible (' + Object.keys(j || {}).length + ' clé(s))'));
         if (!alive()) return;
-        $('pnote').textContent = pages.length + ' fiche(s) TAM à interroger' + (pages.length >= P.viewMax ? ' (limitées aux plus récemment modifiées)' : '') + '.';
-        $('pgo').hidden = false; $('pgo').disabled = false;
-        $('pgo').onclick = function(){ $('pgo').disabled = true; loadPeople(S, pages, from, to, alive); };
+        var idle = (total === null ? 'Fiches du périmètre à interroger' : total > P.viewMax ? P.viewMax + ' fiches à interroger sur les ' + total + ' du périmètre (les plus consultées, commentées et récemment modifiées)' : total + ' fiche(s) du périmètre à interroger') + '.';
+        function ready(note){ $('pnote').textContent = note; $('pgo').hidden = false; $('pgo').disabled = false; $('vgo').hidden = !S.viewsPartial; $('vgo').disabled = false; }
+        ready(idle);
+        // Un seul comptage alimente les deux encarts (consignes phares et personnes).
+        $('pgo').onclick = $('vgo').onclick = function(){
+          $('pgo').disabled = $('vgo').disabled = true; $('pnote').textContent = 'Lecture de la liste des fiches…';
+          pagesToRead(S, cql).then(function(pages){ if (alive()) return loadPeople(S, pages, total, from, to, alive); })
+            .catch(function(e){ log('[DASH] comptage des vues -> ' + e.message); if (alive()) ready('Comptage impossible (' + e.message + '). ' + idle); });
+        };
       });
     }).catch(function(e){
       log('[DASH] consultations par personne -> ' + e.message);
       if (alive()) $('pnote').textContent = 'Consultations par personne indisponibles sur cette instance (' + e.message + ') : module de statistiques absent, ou droits insuffisants.';
     });
   }
-  function loadPeople(S, pages, from, to, alive){
+  // Fiches à interroger, P.viewMax au plus : d'abord celles qu'on sait consultées ou commentées
+  // (une consigne phare peut être ancienne), puis les plus récemment modifiées.
+  function pagesToRead(S, cql){
+    var out = [], seen = {};
+    function add(id, k, url){ if (/^\d+$/.test(id) && !seen[id] && out.length < P.viewMax) { seen[id] = 1; out.push({ id: id, k: k, url: url }); } }
+    (S.views || []).forEach(function(x){ add(txt(x.id), x.k, x.url); });
+    topOf(S.pages, P.viewMax).forEach(function(x){ add(txt(x.id), x.k, x.url); });
+    return searchAll(cql + ' ORDER BY lastmodified DESC', '', P.viewMax).then(function(l){
+      l.forEach(function(p){ add(txt(p.id), txt(p.title), p._links && p._links.webui ? base + p._links.webui : ''); });
+      return out;
+    });
+  }
+  function loadPeople(S, pages, total, from, to, alive){
     var who = {}, byPage = [], i = 0, done = 0, ko = 0;
     function worker(){
       if (i >= pages.length || !alive()) return Promise.resolve();
       var p = pages[i++];
-      return viewsOf(txt(p.id), from, to).then(function(j){
+      return viewsOf(p.id, from, to).then(function(j){
         var l = pickPeople(j), n = 0;
         l.forEach(function(x){ n += x.n; var w = who[x.u] || (who[x.u] = { k: x.u, n: 0, p: 0 }); w.n += x.n; w.p++; });
-        if (n) byPage.push({ k: txt(p.title), n: n, u: l.length, url: p._links && p._links.webui ? base + p._links.webui : '' });
+        if (n) byPage.push({ id: p.id, k: p.k, n: n, u: l.length, url: p.url });
       }, function(){ ko++; }).then(function(){
         done++; if (alive()) $('pnote').textContent = 'Lecture des consultations… ' + done + ' / ' + pages.length;
         return worker();
@@ -559,16 +602,14 @@ $script:BtDashJs = @'
       var list = Object.keys(who).map(function(k){ return who[k]; }).sort(function(a, b){ return b.n - a.n; });
       byPage.sort(function(a, b){ return b.n - a.n; });
       log('[DASH] consultations par personne : ' + list.length + ' personne(s), ' + pages.length + ' fiche(s) lue(s), ' + ko + ' échec(s)');
-      $('pgo').hidden = true;
-      $('pnote').textContent = list.length + ' personne(s) sur ' + pages.length + ' fiche(s) TAM, du ' + fr(from) + ' au ' + fr(to) + (ko ? ' — ' + ko + ' fiche(s) non lue(s) : chiffres partiels' : '') + '.';
+      $('pgo').hidden = true; $('vgo').hidden = true;
+      var lim = (total > pages.length ? ' (sur ' + total + ')' : '') + ', du ' + fr(from) + ' au ' + fr(to) + (ko ? ' — ' + ko + ' fiche(s) non lue(s) : chiffres partiels' : '') + '.';
+      $('pnote').textContent = list.length + ' personne(s) sur ' + pages.length + ' fiche(s) du périmètre' + lim;
       $('people').innerHTML = list.length ? '<table><tr><th>Personne</th><th>Vues</th><th>Fiches différentes consultées</th></tr>' + list.slice(0, 500).map(function(w){
           return '<tr><td>' + esc(w.k) + '</td><td>' + w.n + '</td><td>' + w.p + '</td></tr>'; }).join('') + '</table>' : '<p class="note">Aucune consultation sur la période.</p>';
       if (last && last.done) last.people = list.slice(0, 2000);
-      if (byPage.length) {
-        S.views = byPage.slice(0, 50); S.viewsSource = 'Consultations (statistiques Confluence)';
-        $('vnote').textContent = 'Source : statistiques de consultation Confluence.'; $('views').innerHTML = bars(byPage.slice(0, 12), byPage[0].n, true);
-        if (last && last.done) { last.views = S.views; last.viewsSource = S.viewsSource; }
-      }
+      // Remplace le classement du site, sauf si celui-ci était déjà exact ou si rien n'a pu être lu.
+      if (S.viewsPartial && byPage.length) showViews(S, byPage, 'Vues comptées sur ' + pages.length + ' fiche(s) du périmètre' + lim, total > pages.length || ko ? ' - comptage partiel' : '');
     });
   }
 
@@ -609,7 +650,7 @@ $script:BtDashJs = @'
     });
     // JSON dans un <script type="application/json"> : « < » échappé (pas de sortie du bloc).
     var data = JSON.stringify(last).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-    var sub = 'Du ' + fr(last.from) + ' au ' + fr(last.to) + ' · exporté le ' + new Date().toLocaleString('fr-FR') + (P.ver ? ' · Biblio-Tech ' + P.ver : '') + (last.truncated ? ' · limite de chargement atteinte' : '') + ' · périmètre TAM : ' + last.scope.join(', ');
+    var sub = 'Du ' + fr(last.from) + ' au ' + fr(last.to) + ' · exporté le ' + new Date().toLocaleString('fr-FR') + (P.ver ? ' · Biblio-Tech ' + P.ver : '') + (last.truncated ? ' · limite de chargement atteinte' : '') + ' · périmètre : ' + last.scope.join(', ');
     var html = '<!doctype html>\n<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
       + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; img-src data: blob:">'
       + '<title>' + esc('Biblio-Tech · Tableau de bord TAM du ' + fr(last.from) + ' au ' + fr(last.to)) + '</title><style>'
@@ -1028,7 +1069,7 @@ function New-BtDashboardWorkbook {
         # --- Synthèse : indicateurs + graphiques natifs.
         $ws = $S['Synthèse']
         $k = $Data.k
-        & $one $ws 1 1 'Tableau de bord Biblio-Tech · périmètre TAM'
+        & $one $ws 1 1 'Tableau de bord Biblio-Tech · TAM'
         $ws.Cells.Item(1, 1).Font.Size = 18; $ws.Cells.Item(1, 1).Font.Bold = $true
         & $one $ws 2 1 ("Période du $($Data.from) au $($Data.to)  ·  extrait le $(Get-Date -Format 'dd/MM/yyyy HH:mm')" + $(if ($Version) { "  ·  Biblio-Tech $Version" } else { '' }))
         $ws.Cells.Item(2, 1).Font.Color = 0x808080
@@ -1041,7 +1082,7 @@ function New-BtDashboardWorkbook {
         $kp.Add([object[]]@('', '', '', '', ''))
         $kp.Add([object[]]@('Pages commentées', 'Contributeurs', 'Nouvelles fiches', 'Fiches mises à jour', 'Fiches > 12 mois sans MAJ'))
         $kp.Add([object[]]@([double]$k.pagesCommented, [double]$k.users, (& $num $k.created), (& $num $k.updated), (& $num $k.stale12)))
-        $kp.Add([object[]]@('', '', (& $pct $k.created $k.prevCreated), (& $pct $k.updated $k.prevUpdated), 'sur le périmètre TAM'))
+        $kp.Add([object[]]@('', '', (& $pct $k.created $k.prevCreated), (& $pct $k.updated $k.prevUpdated), 'sur l''ensemble du périmètre'))
         & $put $ws 4 1 $kp
         foreach ($rr in @(4, 8)) { $ws.Range("A$($rr):E$($rr)").Font.Color = 0x808080 }
         foreach ($rr in @(5, 9)) { $g = $ws.Range("A$($rr):E$($rr)"); $g.Font.Size = 20; $g.Font.Bold = $true; $g.HorizontalAlignment = -4131 }
@@ -1145,32 +1186,52 @@ function Open-BtDashboardLink {
     Open-BtReader $Ctx ([pscustomobject]@{ url = $page; title = $t.Substring(0, [Math]::Min(300, $t.Length)) }) -Url $u
 }
 
-# Pages de départ du périmètre TAM : @{ id; t; u }. Imposées par config.ps1 (DashScopePages), sinon
-# liens de la ou des sections de l'accueil dont le titre contient DashScopeTitle (mot entier).
-# Vide si introuvables : le tableau de bord l'affiche, il ne montre JAMAIS tout le site à la place.
+# Titre réduit à ses mots (sans casse, accents, émojis, ponctuation ni pluriel) : deux titres se
+# comparent EN ENTIER, une autre section contenant seulement « TAM » ne correspond pas.
+function ConvertTo-BtTitleKey {
+    param([string]$Title)
+    try { $Title = $Title.Normalize([System.Text.NormalizationForm]::FormD) } catch { }
+    return ((($Title -replace '\p{Mn}', '') -replace '[^\p{L}\p{Nd}]+', ' ').Trim().ToLowerInvariant() -replace 's(?= |$)', '')
+}
+
+# Périmètre du tableau de bord : @{ Pages = @(@{ id; t; u; find }); Missing = @(titres) }.
+#   1) pages liées dans la section de l'accueil intitulée DashScopeTitle (ou DashScopePages) ;
+#   2) rubriques de l'accueil nommées dans DashScopeRubrics ; absente des rubriques lues ->
+#      find = $true, la page injectée la cherche par son titre sous l'accueil.
+# Section introuvable -> Missing : le tableau de bord le signale, il ne montre JAMAIS tout le site.
 function Get-BtDashScope {
     param($Ctx)
     $cfg = $Ctx.Config
-    $seen = @{}
+    $seen = @{}; $out = @(); $missing = @()
     $fixed = @($cfg.DashScopePages | Where-Object { [string]$_ -match '^\d{1,19}$' })
-    if ($fixed.Count) { return @($fixed | ForEach-Object { @{ id = [string]$_; t = ''; u = '' } }) }
-    if (-not $cfg.DashScopeTitle) { return @() }
-    $rx = '(?i)(?<![\p{L}\p{Nd}])' + [regex]::Escape([string]$cfg.DashScopeTitle) + 's?(?![\p{L}\p{Nd}])'
-    $site = ([uri][string]$cfg.BaseUrl).Host
-    $out = @()
-    foreach ($s in @($Ctx.Home.Sections | Where-Object { $_ -and [string]$_.title -match $rx })) {
-        foreach ($l in @($s.links | Where-Object { $_ -and -not $_.ext })) {
-            $u = $null; try { $u = [uri][string]$l.u } catch { }
-            if (-not $u -or -not $u.IsAbsoluteUri -or $u.Host -ne $site) { continue }
-            $id = [string]$l.id
-            if ($id -eq [string]$cfg.HomePageId) { continue }           # l'accueil couvrirait tout le site
-            $key = if ($id) { $id } else { $u.AbsolutePath }
-            if ($seen[$key]) { continue }
-            $seen[$key] = $true
-            $out += @{ id = $id; t = [string]$l.t; u = $u.AbsoluteUri }
+    if ($fixed.Count) {
+        foreach ($f in $fixed) { if (-not $seen[[string]$f]) { $seen[[string]$f] = $true; $out += @{ id = [string]$f; t = ''; u = ''; find = $false } } }
+    } elseif ($cfg.DashScopeTitle) {
+        $want = ConvertTo-BtTitleKey $cfg.DashScopeTitle
+        $site = ([uri][string]$cfg.BaseUrl).Host
+        foreach ($s in @($Ctx.Home.Sections | Where-Object { $_ -and (ConvertTo-BtTitleKey $_.title) -eq $want })) {
+            foreach ($l in @($s.links | Where-Object { $_ -and -not $_.ext })) {
+                $u = $null; try { $u = [uri][string]$l.u } catch { }
+                if (-not $u -or -not $u.IsAbsoluteUri -or $u.Host -ne $site) { continue }
+                $id = [string]$l.id
+                if ($id -eq [string]$cfg.HomePageId) { continue }           # l'accueil couvrirait tout le site
+                $key = if ($id) { $id } else { $u.AbsolutePath }
+                if ($seen[$key]) { continue }
+                $seen[$key] = $true
+                $out += @{ id = $id; t = [string]$l.t; u = $u.AbsoluteUri; find = $false }
+            }
         }
+        if (-not $out.Count) { $missing += [string]$cfg.DashScopeTitle }
     }
-    return $out
+    foreach ($name in @($cfg.DashScopeRubrics | Where-Object { $_ })) {
+        $want = ConvertTo-BtTitleKey $name
+        $r = @($Ctx.Home.Rubrics | Where-Object { $_ -and [string]$_.id -match '^\d{1,19}$' -and (ConvertTo-BtTitleKey $_.title) -eq $want })[0]
+        if (-not $r) { $out += @{ id = ''; t = [string]$name; u = ''; find = $true }; continue }
+        if ($seen[[string]$r.id]) { continue }
+        $seen[[string]$r.id] = $true
+        $out += @{ id = [string]$r.id; t = [string]$r.title; u = ''; find = $false }
+    }
+    return @{ Pages = $out; Missing = $missing }
 }
 
 # Page Confluence légère (JSON) servant d'origine à la page injectée.
@@ -1226,7 +1287,8 @@ function New-BtDashWebView {
             try { $s.NavigateToString('<body style="background:#0F172A;color:#E2E8F0;font:14px Segoe UI;padding:40px">Connexion à Confluence requise : connectez-vous depuis la fenêtre principale de Biblio-Tech puis rouvrez le tableau de bord.</body>') } catch { }
             return
         }
-        $p = @{ base = $c.Config.BaseUrl.TrimEnd('/'); space = [string]$c.Config.SpaceKey; max = [int]$c.Config.DashMaxComments; viewMax = [int]$c.Config.DashViewPages; homeId = [string]$c.Config.HomePageId; scope = @(Get-BtDashScope $c); ver = [string]$c.Config.Version } | ConvertTo-Json -Compress -Depth 4
+        $sc = Get-BtDashScope $c
+        $p = @{ base = $c.Config.BaseUrl.TrimEnd('/'); space = [string]$c.Config.SpaceKey; max = [int]$c.Config.DashMaxComments; viewMax = [int]$c.Config.DashViewPages; homeId = [string]$c.Config.HomePageId; scope = @($sc.Pages); miss = @($sc.Missing); ver = [string]$c.Config.Version } | ConvertTo-Json -Compress -Depth 4
         try { [void]$s.CoreWebView2.ExecuteScriptAsync($script:BtDashJs.Replace('__P__', $p)) } catch { Write-BtLog "[DASH] Injection KO : $($_.Exception.Message)" }
     })
     $wv.Source = [uri](Get-BtDashUrl $Ctx)
@@ -1237,10 +1299,11 @@ function Show-BtDashboard {
     if ($Ctx.Demo) { Show-BtFlash $Ctx 'Tableau de bord indisponible en mode démonstration.'; return }
     if (-not $script:BtWebView2Ok) { Show-BtFlash $Ctx 'WebView2 absent : tableau de bord indisponible.'; return }
     if (-not $Ctx.Ready) { Show-BtFlash $Ctx 'Connexion à Confluence requise pour le tableau de bord.'; return }
-    # Le périmètre TAM vient de l'accueil : s'il est en cours de lecture, ouverture juste après.
-    if (-not @(Get-BtDashScope $Ctx).Count -and (-not $Ctx.Home.At -or $Ctx.Home.Probe.Phase -ne '')) {
+    # Le périmètre vient de l'accueil : s'il est en cours de lecture, ouverture juste après.
+    $sc = Get-BtDashScope $Ctx
+    if (($sc.Missing.Count -or @($sc.Pages | Where-Object { $_.find }).Count) -and (-not $Ctx.Home.At -or $Ctx.Home.Probe.Phase -ne '')) {
         $Ctx.Dash.Want = $true
-        Show-BtFlash $Ctx 'Lecture du périmètre TAM : le tableau de bord s''ouvre dans un instant…'
+        Show-BtFlash $Ctx 'Lecture du périmètre : le tableau de bord s''ouvre dans un instant…'
         return
     }
     $Ctx.Dash.Want = $false

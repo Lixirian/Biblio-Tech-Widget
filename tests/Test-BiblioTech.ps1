@@ -313,25 +313,40 @@ try {
     Assert ($left.Count -eq 0 -and (Test-Path (Join-Path $tmpH 'state.json'))) 'état : historique effacé -> aucune trace dans la copie de secours'
 } finally { Remove-Item -LiteralPath $tmpH -Recurse -Force -ErrorAction SilentlyContinue }
 
-# --- Tableau de bord : périmètre TAM (1.1.28) ---
-Import-TestFunctions 'lib\BtDashboard.ps1' @('Get-BtDashScope')
+# --- Tableau de bord : périmètre (1.1.28, pôles et titre exact 1.1.29) ---
+Import-TestFunctions 'lib\BtDashboard.ps1' @('Get-BtDashScope', 'ConvertTo-BtTitleKey')
 function New-TestLink($t, $u, $id, $ext) { return [pscustomobject]@{ t = $t; u = $u; id = $id; ext = $ext } }
+function Get-TestNames($sc) { return (@($sc.Pages) | ForEach-Object { $_.t }) -join '|' }
+Assert ((ConvertTo-BtTitleKey '💻 TAM / GESTIONNAIRE EN PRODUCTION') -eq (ConvertTo-BtTitleKey $Config.DashScopeTitle)) 'périmètre : casse, émoji et ponctuation du titre ignorés'
+Assert ((ConvertTo-BtTitleKey 'Pole Bureautique – Demandes') -eq (ConvertTo-BtTitleKey 'Pôle Bureautique - Demandes'))  'périmètre : accents et type de tiret ignorés'
+Assert ((ConvertTo-BtTitleKey 'Pôle Bureautique - Incidents') -ne (ConvertTo-BtTitleKey 'Pôle Bureautique - Demandes')) 'périmètre : pôle voisin distingué'
 $b = $Config.BaseUrl; $c = New-TestAppCtx
-$c.Config = @{ BaseUrl = $b; HomePageId = '500662444'; DashScopeTitle = 'TAM'; DashScopePages = @() }
-$c.Home = @{ Sections = @(
+$c.Config = @{ BaseUrl = $b; HomePageId = '500662444'; DashScopeTitle = $Config.DashScopeTitle; DashScopePages = @(); DashScopeRubrics = @() }
+$c.Home = @{ Rubrics = @(); Sections = @(
     [pscustomobject]@{ title = 'Débuter avec Biblio-TECH'; links = @((New-TestLink 'Aide' "$b/pages/1" '1' $false)) },
-    [pscustomobject]@{ title = 'Stamina'; links = @((New-TestLink 'Autre' "$b/pages/2" '2' $false)) },
+    [pscustomobject]@{ title = 'Commentaires TAM'; links = @((New-TestLink 'Autre section TAM' "$b/pages/2" '2' $false)) },
     [pscustomobject]@{ title = 'TAM / Gestionnaire en Production'; links = @(
         (New-TestLink 'Guides TAMs' "$b/pages/6001" '6001' $false), (New-TestLink 'Guides (bis)' "$b/pages/6001" '6001' $false),
         (New-TestLink 'u-DOM' "$b/display/UDOM" '' $false), (New-TestLink 'Teams' 'https://teams.microsoft.com/x' '' $true),
         (New-TestLink 'Accueil' "$b/pages/500662444" '500662444' $false), (New-TestLink 'Piège' 'https://evil.fr/pages/9' '9' $false)) }) }
-$sc = @(Get-BtDashScope $c)
-Assert (($sc | ForEach-Object { $_.t }) -join '|' -eq 'Guides TAMs|u-DOM') 'périmètre TAM : pages de la section TAM seulement (ni doublon, ni lien externe, ni autre site)'
-Assert (@($sc | Where-Object { $_.id -eq '500662444' }).Count -eq 0)    'périmètre TAM : page d''accueil exclue (elle couvrirait tout le site)'
+$sc = Get-BtDashScope $c
+Assert ((Get-TestNames $sc) -eq 'Guides TAMs|u-DOM' -and -not $sc.Missing.Count) 'périmètre : section TAM exacte seulement (ni autre section TAM, ni doublon, ni lien externe, ni autre site)'
+Assert (@($sc.Pages | Where-Object { $_.id -eq '500662444' }).Count -eq 0) 'périmètre : page d''accueil exclue (elle couvrirait tout le site)'
+$c.Config.DashScopeRubrics = $Config.DashScopeRubrics
+$c.Home.Rubrics = @([pscustomobject]@{ id = '7001'; title = '🖥️ Pôle Postes Métier' }, [pscustomobject]@{ id = '7002'; title = 'Pôle Bureautique - Demandes' }, [pscustomobject]@{ id = '7003'; title = 'Pôle Réseau' })
+$sc = Get-BtDashScope $c
+Assert (($sc.Pages | ForEach-Object { $_.id }) -join '|' -eq '6001||7001|7002') 'périmètre : les deux pôles s''ajoutent à la section TAM, sans les autres rubriques'
+$c.Home.Rubrics = @($c.Home.Rubrics | Select-Object -First 1)
+$sc = Get-BtDashScope $c
+Assert ((@($sc.Pages | Where-Object { $_.find }) | ForEach-Object { $_.t }) -join '|' -eq 'Pôle Bureautique - Demandes') 'périmètre : pôle absent des rubriques lues -> recherché par son titre'
 $c.Home.Sections = @($c.Home.Sections | Select-Object -First 2)
-Assert (@(Get-BtDashScope $c).Count -eq 0)                              'périmètre TAM : section absente -> vide (jamais tout le site)'
+$sc = Get-BtDashScope $c
+Assert (($sc.Missing -join '|') -eq $Config.DashScopeTitle -and $sc.Pages[0].id -eq '7001') 'périmètre : section TAM absente -> signalée, pôles conservés'
+$c.Config.DashScopeRubrics = @()
+Assert (@((Get-BtDashScope $c).Pages).Count -eq 0) 'périmètre : rien de trouvé -> vide (jamais tout le site)'
 $c.Config.DashScopePages = @('6001', '7) OR type = page', '6002')
-Assert (((Get-BtDashScope $c) | ForEach-Object { $_.id }) -join '|' -eq '6001|6002') 'périmètre TAM : pages fixées dans config.ps1, identifiants numériques seulement'
+$sc = Get-BtDashScope $c
+Assert ((($sc.Pages | ForEach-Object { $_.id }) -join '|') -eq '6001|6002' -and -not $sc.Missing.Count) 'périmètre : pages fixées dans config.ps1, identifiants numériques seulement'
 
 # --- Lancements par chemin absolu (1.1.26) : aucun programme Windows appelé par son nom ---
 $root = Join-Path $PSScriptRoot '..'

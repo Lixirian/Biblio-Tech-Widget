@@ -100,9 +100,11 @@ latest.json             manifeste lu par les postes (écrit UNIQUEMENT par le bu
   ⚠️ Comme pour SNOW : la logique de MAJ qui s'exécute est celle de la version
   **installée**, pas de la cible.
 
-- **Tableau de bord = périmètre TAM uniquement** (1.1.28) : toute nouvelle requête de `BtDashJs` passe par
-  `SCOPE` (pages) ou `inScope` (commentaires, classements) ; jamais de repli sur tout le site. Consultations
-  par personne : à la demande, jamais stockées, aucun nom dans le journal.
+- **Tableau de bord = périmètre suivi uniquement** : section « TAM / Gestionnaire en Production » (1.1.28) + « Pôle
+  Postes Métier » et « Pôle Bureautique - Demandes » (1.1.29, `DashScopeRubrics`), sous-pages comprises. Toute nouvelle
+  requête de `BtDashJs` passe par `SCOPE` (pages) ou `inScope` (commentaires, classements) ; jamais de repli sur tout
+  le site ni sur une autre mesure ; partie introuvable = signalée. Consultations par personne : à la demande, jamais
+  stockées, aucun nom dans le journal.
 
 ## Publication
 
