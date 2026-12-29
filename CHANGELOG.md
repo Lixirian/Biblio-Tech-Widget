@@ -1,5 +1,18 @@
 # Historique des versions
 
+## 1.1.32 — 2026-12-29
+
+- **Consignes phares : clic sans retour visible** (constat de l'utilisateur). Le comptage des vues remplit deux encarts,
+  mais son avancement n'était écrit que dans « Consultations par personne », plus bas ; le bouton cliqué, désactivé,
+  gardait exactement la même apparence. `progress` affiche un texte et une barre dans CHAQUE encart que le comptage va
+  remplir, à la place du bouton ; barre animée tant que le nombre de fiches est inconnu.
+- Classement affiché dès la fin du comptage : il attendait la traduction des identifiants en noms (`names`, 500
+  requêtes au plus), dont il n'a pas besoin.
+- `tell` : un échec ou une absence de résultat est dit aussi dans « Consignes phares » (le bouton disparaissait sans
+  explication). Un export HTML lancé pendant un comptage n'y fige plus l'avancement.
+- Requêtes, données lues et exports inchangés. Page injectée validée dans Edge face à un faux Confluence
+  (10 scénarios, thèmes sombre et clair) ; export Excel : données identiques à celles de la 1.1.31.
+
 ## 1.1.31 — 2026-12-29
 
 - **Offreurs et référents techniques** (demande de l'utilisateur : ce sont eux qui répondent). `findExperts` lit les

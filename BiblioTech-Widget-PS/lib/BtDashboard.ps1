@@ -198,6 +198,10 @@ $script:BtDashJs = @'
     .leg{display:flex;gap:16px;color:var(--mut);margin-bottom:6px;flex-wrap:wrap} .leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
     svg text{fill:var(--mut);font-size:11px}
     .scroll{max-height:330px;overflow:auto}
+    .prog{margin:4px 0 10px} .prog progress{appearance:none;display:block;width:100%;height:8px;margin-top:6px;border-radius:4px;overflow:hidden}
+    .prog ::-webkit-progress-bar{background:var(--line)} .prog ::-webkit-progress-value{background:var(--acc)}
+    .prog :indeterminate{background:linear-gradient(90deg,var(--line) 25%,var(--acc) 50%,var(--line) 75%) 0 0/200% 100%;animation:prog 1.4s linear infinite} .prog :indeterminate::-webkit-progress-bar{background:none}
+    @keyframes prog{from{background-position:200% 0}}
     @media (max-width:950px){.two{grid-template-columns:1fr}}
   `;
   document.head.innerHTML = '<meta charset="utf-8"><title>Biblio-Tech · Tableau de bord TAM</title><style>:root{' + VD + '} @media (prefers-color-scheme: light){:root{' + VL + '}}' + CSS + '</style>';
@@ -213,10 +217,10 @@ $script:BtDashJs = @'
         <div class="leg"><span><i style="background:#0088CE"></i>Commentaires</span><span><i style="background:#F59E0B"></i>Réponses</span></div><div id="chart"></div></div>
       <div class="card"><h2>📝 Commentaires sans réponse <span class="note" id="unote"></span></h2><p class="note" id="xnote"></p><div class="scroll" id="unans"></div></div>
       <div class="two">
-        <div class="card"><h2>⭐ Consignes phares — les plus consultées</h2><p class="note" id="vnote"></p><button class="pri noexp" id="vgo" hidden>Compter les vues de toutes les fiches</button><div id="views"></div></div>
+        <div class="card"><h2>⭐ Consignes phares — les plus consultées</h2><p class="note" id="vnote"></p><button class="pri noexp" id="vgo" hidden>Compter les vues de toutes les fiches</button><p class="prog noexp" id="vprog" hidden><span></span><progress aria-label="Avancement du comptage"></progress></p><div id="views"></div></div>
         <div class="card"><h2>💬 Pages les plus commentées</h2><div id="topc"></div></div>
       </div>
-      <div class="card"><h2>👁️ Consultations par personne</h2><p class="note" id="pnote"></p><button class="pri noexp" id="pgo" hidden>Charger les consultations</button><div class="scroll" id="people"></div></div>
+      <div class="card"><h2>👁️ Consultations par personne</h2><p class="note" id="pnote"></p><button class="pri noexp" id="pgo" hidden>Charger les consultations</button><p class="prog noexp" id="pprog" hidden><span></span><progress aria-label="Avancement du comptage"></progress></p><div class="scroll" id="people"></div></div>
       <div class="card"><h2>✍️ Activité éditoriale</h2>
         <div class="leg"><span><i style="background:#22C55E"></i>Fiches créées</span><span><i style="background:#0088CE"></i>Fiches mises à jour (dernière modification)</span></div><div id="edit"></div></div>
       <div class="two">
@@ -363,7 +367,7 @@ $script:BtDashJs = @'
     var EXP = 'ancestors,container,history';
     var cqlC = 'type = comment AND created' + rng(from, toNext) + SPACE;
 
-    $('people').innerHTML = ''; $('pgo').hidden = true; $('vgo').hidden = true; $('pnote').textContent = '';
+    $('people').innerHTML = ''; $('pgo').hidden = true; $('vgo').hidden = true; $('pnote').textContent = ''; progress(S);
     S.meta = {};
     var truncated = false;
     scope().then(function(){ return searchAll(cqlC, EXP, P.max, function(n, tot){ if (alive()) $('st').textContent = 'Chargement des commentaires… ' + n + (tot ? ' / ' + tot : ''); }); })
@@ -556,7 +560,7 @@ $script:BtDashJs = @'
   var viewTried = false;
   function showViews(S, list, note, src){
     S.views = list.slice(0, 50); S.viewsSource = 'Consultations (statistiques Confluence)' + (src || '');
-    $('vnote').textContent = note;
+    S.vnote = note; $('vnote').textContent = note;
     $('views').innerHTML = list.length ? bars(list.slice(0, 12), list[0].n, true) : '';
     if (last && last.done) { last.views = S.views; last.viewsSource = S.viewsSource; }
   }
@@ -654,19 +658,35 @@ $script:BtDashJs = @'
         log('[DASH] consultations par personne -> OK ; forme=' + shapeOf(j, 0).slice(0, 350));
         if (!alive()) return;
         var idle = (total === null ? 'Fiches du périmètre à interroger' : total > P.viewMax ? P.viewMax + ' fiches à interroger sur les ' + total + ' du périmètre (les plus consultées, commentées et récemment modifiées)' : total + ' fiche(s) du périmètre à interroger') + '.';
-        function ready(note){ $('pnote').textContent = note; $('pgo').hidden = false; $('pgo').disabled = false; $('vgo').hidden = !S.viewsPartial; $('vgo').disabled = false; }
-        ready(idle);
+        function ready(ko){ progress(S); tell(S, ko, idle); $('pgo').hidden = false; $('vgo').hidden = !S.viewsPartial; }
+        ready('');
         // Un seul comptage alimente les deux encarts (consignes phares et personnes).
         $('pgo').onclick = $('vgo').onclick = function(){
-          $('pgo').disabled = $('vgo').disabled = true; $('pnote').textContent = 'Lecture de la liste des fiches…';
+          $('pgo').hidden = $('vgo').hidden = true; tell(S, '', idle); progress(S, 'Lecture de la liste des fiches…');
           pagesToRead(S, cql).then(function(pages){ if (alive()) return loadPeople(S, pages, total, from, to, alive); })
-            .catch(function(e){ log('[DASH] comptage des vues -> ' + e.message); if (alive()) ready('Comptage impossible (' + e.message + '). ' + idle); });
+            .catch(function(e){ log('[DASH] comptage des vues -> ' + e.message); if (alive()) ready('Comptage impossible (' + e.message + ').'); });
         };
       });
     }).catch(function(e){
       log('[DASH] consultations par personne -> ' + e.message);
       if (alive()) $('pnote').textContent = 'Consultations par personne indisponibles sur cette instance (' + e.message + ') : module de statistiques absent, ou droits insuffisants.';
     });
+  }
+  // Avancement du comptage, affiché dans CHAQUE encart qu'il va remplir, donc toujours là où l'on a
+  // cliqué. Sans total : barre animée (durée inconnue) ; sans texte : masqué. Jamais exporté (.noexp).
+  function progress(S, text, done, total){
+    ['pprog', 'vprog'].forEach(function(id){
+      var p = $(id), bar = p.lastChild;
+      p.hidden = !text || (id === 'vprog' && !S.viewsPartial);
+      p.firstChild.textContent = text || '';
+      if (total) { bar.max = total; bar.value = done; } else bar.removeAttribute('value');
+    });
+  }
+  // Comptage impossible ou sans résultat (ko) : dit dans les deux encarts. « Consignes phares » garde
+  // son constat de départ ; l'encart des personnes ajoute rest.
+  function tell(S, ko, rest){
+    $('pnote').textContent = [ko, rest].filter(Boolean).join(' ');
+    if (S.viewsPartial) $('vnote').textContent = [S.vnote, ko].filter(Boolean).join(' ');
   }
   // Fiches à interroger, P.viewMax au plus : d'abord celles qu'on sait consultées ou commentées
   // (une consigne phare peut être ancienne), puis les plus récemment modifiées.
@@ -716,34 +736,43 @@ $script:BtDashJs = @'
         if (n) byPage.push({ id: p.id, k: p.k, n: n, u: Object.keys(here).length, url: p.url });
         if (odd >= 20 && !read) stop = true;      // format inconnu : inutile d'interroger toutes les fiches
       }, function(){ ko++; }).then(function(){
-        done++; if (alive()) $('pnote').textContent = 'Lecture des consultations… ' + done + ' / ' + pages.length;
+        done++; if (alive()) progress(S, 'Comptage des vues… ' + done + ' / ' + pages.length + ' fiches', done, pages.length);
         return worker();
       });
     }
     // Trois requêtes à la fois au plus : ne pas charger le serveur Confluence.
-    return Promise.all([worker(), worker(), worker()]).then(function(){ return names(who, alive); }).then(function(){
+    return Promise.all([worker(), worker(), worker()]).then(function(){
       if (!alive()) return;
-      var anon = who[ANON]; if (anon) anon.k = 'Personnes non identifiées par Confluence';
-      var list = Object.keys(who).map(function(k){ var w = who[k]; return { k: w.k || w.key, n: w.n, p: w.p }; }).sort(function(a, b){ return b.n - a.n; });
       byPage.sort(function(a, b){ return b.n - a.n; });
-      log('[DASH] consultations par personne : ' + list.length + ' personne(s), ' + pages.length + ' fiche(s), ' + read + ' lue(s), ' + empty + ' vide(s), ' + odd + ' non reconnue(s), ' + ko + ' échec(s)');
-      $('pgo').hidden = true; $('vgo').hidden = true;
+      log('[DASH] consultations par personne : ' + Object.keys(who).length + ' personne(s), ' + pages.length + ' fiche(s), ' + read + ' lue(s), ' + empty + ' vide(s), ' + odd + ' non reconnue(s), ' + ko + ' échec(s)');
       var lim = (total > pages.length ? ' (sur ' + total + ')' : '') + ', du ' + fr(from) + ' au ' + fr(to) + (ko ? ' — ' + ko + ' fiche(s) non lue(s) : chiffres partiels' : '') + '.';
-      if (!list.length) {
+      if (!byPage.length) {
         // Jamais « 0 personne » présenté comme un résultat : on dit pourquoi rien n'a pu être lu.
-        $('pnote').textContent = odd ? 'Confluence répond, mais dans un format que Biblio-Tech ne reconnaît pas encore : consultations non affichées. Transmettez les lignes [DASH] du journal pour l\'adapter.'
+        progress(S);
+        tell(S, odd ? 'Confluence répond, mais dans un format que Biblio-Tech ne reconnaît pas encore : consultations non affichées. Transmettez les lignes [DASH] du journal pour l\'adapter.'
           : ko >= pages.length ? 'Aucune des ' + pages.length + ' fiches n\'a pu être lue : consultations non affichées.'
-          : 'Confluence n\'a transmis aucune consultation nominative pour ' + (pages.length - ko) + ' fiche(s)' + lim + ' Cela ne veut pas dire qu\'elles n\'ont pas été consultées : droits insuffisants sur les statistiques ou noms masqués par Confluence, le plus souvent.';
+          : 'Confluence n\'a transmis aucune consultation nominative pour ' + (pages.length - ko) + ' fiche(s)' + lim + ' Cela ne veut pas dire qu\'elles n\'ont pas été consultées : droits insuffisants sur les statistiques ou noms masqués par Confluence, le plus souvent.');
         $('people').innerHTML = '';
         return ko >= pages.length ? null : diagViews(pages[0], from, to);
       }
-      var np = list.length - (anon ? 1 : 0);
-      $('pnote').textContent = (np ? np + ' personne(s)' + (anon ? ' et des vues sans nom' : '') : 'Vues sans nom (masqué par Confluence)') + ' sur ' + pages.length + ' fiche(s) du périmètre' + lim;
-      $('people').innerHTML = list.length ? '<table><tr><th>Personne</th><th>Vues</th><th>Fiches différentes consultées</th></tr>' + list.slice(0, 500).map(function(w){
-          return '<tr><td>' + esc(w.k) + '</td><td>' + w.n + '</td><td>' + w.p + '</td></tr>'; }).join('') + '</table>' : '';
-      if (last && last.done) last.people = list.slice(0, 2000);
-      // Remplace le classement du site, sauf si celui-ci était déjà exact ou si rien n'a pu être lu.
-      if (S.viewsPartial && byPage.length) showViews(S, byPage, 'Vues comptées sur ' + pages.length + ' fiche(s) du périmètre' + lim, total > pages.length || ko ? ' - comptage partiel' : '');
+      // Remplace le classement du site, sauf si celui-ci était déjà exact. Affiché sans attendre les
+      // noms des personnes, dont il n'a pas besoin.
+      if (S.viewsPartial) {
+        showViews(S, byPage, 'Vues comptées sur ' + pages.length + ' fiche(s) du périmètre' + lim, total > pages.length || ko ? ' - comptage partiel' : '');
+        S.viewsPartial = false;
+      }
+      progress(S, 'Recherche des noms des personnes…');
+      return names(who, alive).then(function(){
+        if (!alive()) return;
+        progress(S);
+        var anon = who[ANON]; if (anon) anon.k = 'Personnes non identifiées par Confluence';
+        var list = Object.keys(who).map(function(k){ var w = who[k]; return { k: w.k || w.key, n: w.n, p: w.p }; }).sort(function(a, b){ return b.n - a.n; });
+        var np = list.length - (anon ? 1 : 0);
+        $('pnote').textContent = (np ? np + ' personne(s)' + (anon ? ' et des vues sans nom' : '') : 'Vues sans nom (masqué par Confluence)') + ' sur ' + pages.length + ' fiche(s) du périmètre' + lim;
+        $('people').innerHTML = '<table><tr><th>Personne</th><th>Vues</th><th>Fiches différentes consultées</th></tr>' + list.slice(0, 500).map(function(w){
+            return '<tr><td>' + esc(w.k) + '</td><td>' + w.n + '</td><td>' + w.p + '</td></tr>'; }).join('') + '</table>';
+        if (last && last.done) last.people = list.slice(0, 2000);
+      });
     });
   }
 

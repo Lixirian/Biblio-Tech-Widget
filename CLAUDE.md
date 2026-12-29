@@ -107,6 +107,8 @@ latest.json             manifeste lu par les postes (écrit UNIQUEMENT par le bu
   stockées, aucun nom dans le journal.
   Offreurs / référents techniques (`isExpert`, 1.1.31) : ils RÉPONDENT ; jamais comptés comme questions. Reconnus par
   groupe Confluence (`DashExpertGroups`) ou auteur de la fiche ; jamais de liste de noms dans le dépôt (public).
+  Comptage des vues (1.1.32) : un seul comptage remplit « Consignes phares » ET « Consultations par personne ».
+  Toute action longue montre son avancement (`progress`) et son échec (`tell`) dans CHAQUE encart concerné, dès le clic.
 
 ## Publication
 

@@ -1,4 +1,9 @@
 {
+    "1.1.32":  [
+                   "Consignes phares : après un clic sur « Compter les vues de toutes les fiches », l'encart montre aussitôt que le comptage est en cours (barre et nombre de fiches lues). Jusqu'ici, seul l'encart « Consultations par personne », plus bas, l'indiquait.",
+                   "Consignes phares : le classement s'affiche dès la fin du comptage, sans attendre la recherche des noms des personnes.",
+                   "Si le comptage échoue ou ne donne rien, l'encart « Consignes phares » en indique maintenant la raison."
+               ],
     "1.1.31":  [
                    "Commentaires sans réponse : les offreurs et les référents techniques sont pris en compte. Leurs commentaires ne sont plus comptés comme des questions, et une question est considérée comme traitée dès que l'un d'eux a commenté la fiche ensuite, même hors du fil de réponse.",
                    "Fiches à revoir : une fiche dont le dernier commentaire vient d'un offreur ou d'un référent technique n'y figure plus.",
